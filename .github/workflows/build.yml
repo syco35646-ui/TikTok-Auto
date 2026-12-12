@@ -90,10 +90,10 @@ jobs:
 
               defaultConfig {
                   applicationId "com.venice.tiktokauto"
-                  minSdk 24
+                  minSdk 26
                   targetSdk 34
-                  versionCode 3
-                  versionName "1.2"
+                  versionCode 4
+                  versionName "1.3"
               }
 
               buildTypes {
@@ -120,7 +120,7 @@ jobs:
 
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
               <application
@@ -142,11 +142,7 @@ jobs:
                   <service
                       android:name=".OverlayService"
                       android:exported="false"
-                      android:foregroundServiceType="specialUse">
-                      <property
-                          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                          android:value="floating automation controls" />
-                  </service>
+                      android:foregroundServiceType="mediaProjection" />
 
                   <service
                       android:name=".AutomationService"
@@ -172,7 +168,6 @@ jobs:
               android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows|flagReportViewIds"
               android:canPerformGestures="true"
               android:canRetrieveWindowContent="true"
-              android:canTakeScreenshot="true"
               android:description="@string/accessibility_desc"
               android:notificationTimeout="50" />
           EOF
@@ -805,6 +800,17 @@ jobs:
                   return status;
               }
 
+              private static volatile int ovL = 0, ovT = 0, ovR = 0, ovB = 0;
+
+              public static void setOverlayRect(int l, int t, int r, int b) {
+                  ovL = l; ovT = t; ovR = r; ovB = b;
+              }
+
+              /** True when the given area touches the floating menu (so we never tap through it). */
+              public static boolean overlayIntersects(int l, int t, int r, int b) {
+                  return ovR > ovL && ovB > ovT && l < ovR && r > ovL && t < ovB && b > ovT;
+              }
+
               public static int intervalMs() {
                   int s = Math.max(30, speedPerMinute);
                   return Math.max(200, 60000 / s);
@@ -812,10 +818,90 @@ jobs:
           }
           EOF
 
+          cat > app/src/main/java/com/venice/tiktokauto/ScreenGrabber.java <<'EOF'
+          package com.venice.tiktokauto;
+
+          import android.graphics.Bitmap;
+          import android.media.Image;
+          import android.media.ImageReader;
+          import android.os.Handler;
+
+          import java.nio.ByteBuffer;
+
+          public class ScreenGrabber {
+
+              private static ImageReader reader;
+              private static Image held;
+              private static Bitmap last;
+
+              public static void start(ImageReader r, Handler handler) {
+                  clear();
+                  reader = r;
+                  r.setOnImageAvailableListener(rd -> {
+                      try {
+                          Image img = rd.acquireLatestImage();
+                          if (img != null) {
+                              if (held != null) held.close();
+                              held = img;
+                          }
+                      } catch (Exception ignored) {
+                      }
+                  }, handler);
+              }
+
+              public static boolean ready() {
+                  return reader != null;
+              }
+
+              /** Returns the newest screen frame as a Bitmap, or null if none arrived yet. */
+              public static Bitmap grab() {
+                  Image img = held;
+                  if (img == null) return null;
+                  try {
+                      Image.Plane plane = img.getPlanes()[0];
+                      ByteBuffer buf = plane.getBuffer();
+                      buf.rewind();
+                      int pixelStride = plane.getPixelStride();
+                      int rowStride = plane.getRowStride();
+                      int iw = img.getWidth();
+                      int ih = img.getHeight();
+                      int fullW = rowStride / pixelStride;
+
+                      Bitmap full = Bitmap.createBitmap(fullW, ih, Bitmap.Config.ARGB_8888);
+                      full.copyPixelsFromBuffer(buf);
+                      Bitmap out = full;
+                      if (fullW != iw) {
+                          out = Bitmap.createBitmap(full, 0, 0, iw, ih);
+                          full.recycle();
+                      }
+                      if (last != null) last.recycle();
+                      last = out;
+                      return out;
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              public static void clear() {
+                  if (held != null) {
+                      try { held.close(); } catch (Exception ignored) {}
+                      held = null;
+                  }
+                  reader = null;
+                  if (last != null) {
+                      last.recycle();
+                      last = null;
+                  }
+              }
+          }
+          EOF
+
           cat > app/src/main/java/com/venice/tiktokauto/MainActivity.java <<'EOF'
           package com.venice.tiktokauto;
 
+          import android.content.Context;
           import android.content.Intent;
+          import android.media.projection.MediaProjectionManager;
           import android.net.Uri;
           import android.os.Bundle;
           import android.provider.Settings;
@@ -824,6 +910,8 @@ jobs:
           import android.widget.TextView;
           import android.widget.Toast;
 
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.content.ContextCompat;
 
@@ -832,6 +920,23 @@ jobs:
               private TextView speedValue;
               private SeekBar speedBar;
               private int speed = 150;
+
+              private final ActivityResultLauncher<Intent> captureLauncher =
+                      registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                          if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                              Intent svc = new Intent(this, OverlayService.class);
+                              svc.putExtra("resultCode", result.getResultCode());
+                              svc.putExtra("data", result.getData());
+                              ContextCompat.startForegroundService(this, svc);
+                              Toast.makeText(this,
+                                      "Overlay is ready. Open TikTok Lite yourself, go to the followers list, then press Start.",
+                                      Toast.LENGTH_LONG).show();
+                          } else {
+                              Toast.makeText(this,
+                                      "Screen capture permission is needed to find the Follow buttons",
+                                      Toast.LENGTH_LONG).show();
+                          }
+                      });
 
               @Override
               protected void onCreate(Bundle b) {
@@ -895,12 +1000,12 @@ jobs:
                   AutomationState.running = false;
                   AutomationState.paused = false;
                   AutomationState.setStatus("Idle");
-                  ContextCompat.startForegroundService(this, new Intent(this, OverlayService.class));
-                  // Do NOT move the task to back: that would reveal whatever app was used before
-                  // (e.g. regular TikTok). The user opens TikTok Lite manually.
-                  Toast.makeText(this,
-                          "Overlay is ready. Open TikTok Lite yourself, go to the followers list, then press Start.",
-                          Toast.LENGTH_LONG).show();
+
+                  // Ask for permission to read the screen (needed to see the red Follow buttons).
+                  // Choose "Start now" / "Entire screen" in the dialog.
+                  MediaProjectionManager mpm =
+                          (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                  captureLauncher.launch(mpm.createScreenCaptureIntent());
               }
           }
           EOF
@@ -913,11 +1018,19 @@ jobs:
           import android.app.NotificationManager;
           import android.app.Service;
           import android.content.Intent;
+          import android.content.pm.ServiceInfo;
           import android.graphics.PixelFormat;
+          import android.hardware.display.DisplayManager;
+          import android.hardware.display.VirtualDisplay;
+          import android.media.ImageReader;
+          import android.media.projection.MediaProjection;
+          import android.media.projection.MediaProjectionManager;
           import android.os.Build;
-          import android.os.IBinder;
           import android.os.Handler;
+          import android.os.IBinder;
           import android.os.Looper;
+          import android.util.DisplayMetrics;
+          import android.util.Log;
           import android.view.Gravity;
           import android.view.LayoutInflater;
           import android.view.MotionEvent;
@@ -930,16 +1043,30 @@ jobs:
 
           public class OverlayService extends Service {
 
+              private static final String TAG = "TikTokAutoOverlay";
+
               private WindowManager wm;
               private View panel;
               private WindowManager.LayoutParams params;
+
               private final Handler uiHandler = new Handler(Looper.getMainLooper());
               private TextView statusView;
+
+              private MediaProjection projection;
+              private VirtualDisplay virtualDisplay;
+              private ImageReader imageReader;
+
               private final Runnable statusTick = new Runnable() {
                   @Override
                   public void run() {
                       if (statusView != null) statusView.setText(AutomationState.getStatus());
-                      uiHandler.postDelayed(this, 500);
+                      if (panel != null) {
+                          int[] loc = new int[2];
+                          panel.getLocationOnScreen(loc);
+                          AutomationState.setOverlayRect(loc[0], loc[1],
+                                  loc[0] + panel.getWidth(), loc[1] + panel.getHeight());
+                      }
+                      uiHandler.postDelayed(this, 400);
                   }
               };
 
@@ -952,25 +1079,21 @@ jobs:
               @Override
               public void onCreate() {
                   super.onCreate();
-                  startForeground(1, buildNotification());
 
                   wm = (WindowManager) getSystemService(WINDOW_SERVICE);
                   panel = LayoutInflater.from(this).inflate(R.layout.overlay_menu, null);
 
-                  int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                          ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                          : WindowManager.LayoutParams.TYPE_PHONE;
-
                   params = new WindowManager.LayoutParams(
                           WindowManager.LayoutParams.WRAP_CONTENT,
                           WindowManager.LayoutParams.WRAP_CONTENT,
-                          type,
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                           WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                           PixelFormat.TRANSLUCENT);
                   params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
                   params.y = 120;
 
                   wm.addView(panel, params);
+
                   statusView = panel.findViewById(R.id.ovStatus);
                   uiHandler.post(statusTick);
 
@@ -1026,6 +1149,81 @@ jobs:
                   });
               }
 
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  Notification n = buildNotification();
+                  try {
+                      if (Build.VERSION.SDK_INT >= 29) {
+                          startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                      } else {
+                          startForeground(1, n);
+                      }
+                  } catch (Exception e) {
+                      Log.w(TAG, "startForeground failed", e);
+                      AutomationState.setStatus("Could not start service");
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+
+                  if (intent != null && intent.hasExtra("data")) {
+                      int code = intent.getIntExtra("resultCode", 0);
+                      Intent data = intent.getParcelableExtra("data");
+                      startCapture(code, data);
+                  }
+                  return START_NOT_STICKY;
+              }
+
+              private void startCapture(int resultCode, Intent data) {
+                  stopCapture();
+                  try {
+                      MediaProjectionManager mpm =
+                              (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                      projection = mpm.getMediaProjection(resultCode, data);
+                      projection.registerCallback(new MediaProjection.Callback() {
+                          @Override
+                          public void onStop() {
+                              uiHandler.post(() -> stopCapture());
+                          }
+                      }, uiHandler);
+
+                      DisplayMetrics dm = new DisplayMetrics();
+                      wm.getDefaultDisplay().getRealMetrics(dm);
+                      int w = dm.widthPixels;
+                      int h = dm.heightPixels;
+
+                      imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
+                      virtualDisplay = projection.createVirtualDisplay("TikTokAutoCapture",
+                              w, h, dm.densityDpi,
+                              DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                              imageReader.getSurface(), null, null);
+                      ScreenGrabber.start(imageReader, uiHandler);
+                      AutomationState.setStatus("Idle");
+                  } catch (Exception e) {
+                      Log.w(TAG, "capture failed", e);
+                      AutomationState.setStatus("Screen capture failed");
+                      stopCapture();
+                  }
+              }
+
+              private void stopCapture() {
+                  ScreenGrabber.clear();
+                  VirtualDisplay vd = virtualDisplay;
+                  virtualDisplay = null;
+                  if (vd != null) {
+                      try { vd.release(); } catch (Exception ignored) {}
+                  }
+                  ImageReader ir = imageReader;
+                  imageReader = null;
+                  if (ir != null) {
+                      try { ir.close(); } catch (Exception ignored) {}
+                  }
+                  MediaProjection mp = projection;
+                  projection = null;
+                  if (mp != null) {
+                      try { mp.stop(); } catch (Exception ignored) {}
+                  }
+              }
+
               private Notification buildNotification() {
                   String ch = "auto";
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1045,6 +1243,7 @@ jobs:
               public void onDestroy() {
                   super.onDestroy();
                   uiHandler.removeCallbacks(statusTick);
+                  stopCapture();
                   if (panel != null && wm != null) {
                       try { wm.removeView(panel); } catch (Exception ignored) {}
                   }
@@ -1200,9 +1399,7 @@ jobs:
 
               private final List<int[]> tapQueue = new ArrayList<>();
               private final Set<Integer> tappedRows = new HashSet<>();
-              private boolean shotBusy = false;
               private boolean needScroll = false;
-              private long lastShotAt = 0;
               private long lastTapAt = 0;
 
               private long stepFollow(AccessibilityNodeInfo root) {
@@ -1219,7 +1416,7 @@ jobs:
                       return AutomationState.intervalMs();
                   }
 
-                  // 2) Buttons found on the last screenshot: tap them one by one.
+                  // 2) Buttons found on the last screen scan: tap them one by one.
                   if (!tapQueue.isEmpty()) {
                       int[] p = tapQueue.remove(0);
                       tap(p[0], p[1]);
@@ -1227,8 +1424,6 @@ jobs:
                       AutomationState.setStatus("Following (" + tapQueue.size() + " more on screen)");
                       return AutomationState.intervalMs();
                   }
-
-                  if (shotBusy) return 300;
 
                   // 3) Nothing left on this screen: scroll down to load more accounts.
                   if (needScroll) {
@@ -1244,72 +1439,26 @@ jobs:
                       return 1800;
                   }
 
-                  // 4) Look at the screen and find the red Follow buttons by colour (Android 11+).
-                  if (Build.VERSION.SDK_INT >= 30) {
-                      long now = System.currentTimeMillis();
-                      long wait = Math.max(1200 - (now - lastShotAt), 900 - (now - lastTapAt));
+                  // 4) Look at the screen and find the red Follow buttons by colour.
+                  if (ScreenGrabber.ready()) {
+                      long wait = 800 - (System.currentTimeMillis() - lastTapAt);
                       if (wait > 0) return wait;
-                      requestShot();
-                      return 400;
+                      scanScreen();
+                      return 300;
                   }
 
-                  // Android 10 or older: no screenshot API available.
-                  emptyTicks++;
-                  if (emptyTicks == 2) diagnose(root);
-                  if (emptyTicks > 12) {
-                      AutomationState.setStatus("Finished - no buttons left");
-                      AutomationState.paused = true;
-                      return 400;
-                  }
-                  AutomationState.setStatus("Scrolling (needs Android 11+ for button detection)");
-                  scrollDown(root);
-                  return 1500;
+                  AutomationState.setStatus("Screen capture is off - press Show Overlay Menu in the app again");
+                  return 1000;
               }
 
-              private void requestShot() {
-                  shotBusy = true;
-                  lastShotAt = System.currentTimeMillis();
-                  AutomationState.setStatus("Looking for Follow buttons");
-                  try {
-                      takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
-                          @Override
-                          public void onSuccess(ScreenshotResult result) {
-                              try {
-                                  handleShot(result);
-                              } catch (Throwable t) {
-                                  Log.w(TAG, "shot error", t);
-                                  AutomationState.setStatus("Screenshot read error");
-                              } finally {
-                                  shotBusy = false;
-                              }
-                          }
-
-                          @Override
-                          public void onFailure(int errorCode) {
-                              Log.w(TAG, "screenshot failed " + errorCode);
-                              AutomationState.setStatus("Screenshot failed (code " + errorCode + ")");
-                              shotBusy = false;
-                          }
-                      });
-                  } catch (Throwable t) {
-                      Log.w(TAG, "takeScreenshot error", t);
-                      AutomationState.setStatus("Screenshot not available");
-                      shotBusy = false;
-                  }
-              }
-
-              private void handleShot(ScreenshotResult result) {
-                  HardwareBuffer hb = result.getHardwareBuffer();
-                  Bitmap hw = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
-                  Bitmap bmp = hw == null ? null : hw.copy(Bitmap.Config.ARGB_8888, false);
-                  if (hw != null) hw.recycle();
-                  hb.close();
+              private void scanScreen() {
+                  Bitmap bmp = ScreenGrabber.grab();
                   if (bmp == null) {
-                      AutomationState.setStatus("Screenshot read error");
+                      AutomationState.setStatus("Waiting for screen image");
                       return;
                   }
+                  AutomationState.setStatus("Looking for Follow buttons");
                   List<int[]> found = findRedButtons(bmp);
-                  bmp.recycle();
 
                   List<int[]> fresh = new ArrayList<>();
                   for (int[] p : found) {
@@ -1375,8 +1524,15 @@ jobs:
                       int bw = (maxX - minX + 1) * step;
                       int bh = (maxY - minY + 1) * step;
                       float fill = (float) (count * step * step) / (float) (bw * bh);
-                      int centerX = (x0 + (minX + maxX) / 2) * step;
-                      int centerY = (y0 + (minY + maxY) / 2) * step;
+                      int left = (x0 + minX) * step;
+                      int top = (y0 + minY) * step;
+                      int right = (x0 + maxX + 1) * step;
+                      int bottom = (y0 + maxY + 1) * step;
+                      int centerX = (left + right) / 2;
+                      int centerY = (top + bottom) / 2;
+
+                      // Never tap through the floating menu.
+                      if (AutomationState.overlayIntersects(left - 8, top - 8, right + 8, bottom + 8)) continue;
 
                       boolean sizeOk = bw >= W * 0.12f && bw <= W * 0.42f && bh >= H * 0.02f && bh <= H * 0.075f;
                       if (sizeOk && fill >= 0.4f && centerX > W * 0.55f) {
