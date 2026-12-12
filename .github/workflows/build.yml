@@ -977,11 +977,11 @@ jobs:
               public static final String CODES_URL =
                       "https://gist.githubusercontent.com/syco35646-ui/57953b416642c632efd72abe69f93ba6/raw/codes.txt";
 
-              public static final long CODE_MINUTES = 5;
-              public static final long CODE_BONUS_MS = CODE_MINUTES * 60 * 1000L;
+              public static final long CODE_DAYS = 7;
+              public static final long CODE_BONUS_MS = CODE_DAYS * 24 * 60 * 60 * 1000L;
               public static final String WHATSAPP_NUMBER = "923239638632";
               public static final String LOCKED_MESSAGE =
-                      "Chat on WhatsApp +923239638632 to buy another code and add 5 more minutes of usage";
+                      "Chat on WhatsApp +923239638632 to buy another code and add 1 more week of usage";
 
               private static final String PREFS = "usage_gate";
               private static final String KEY_EXPIRES = "expires_at";
@@ -1214,7 +1214,7 @@ jobs:
                           lockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                           switch (result) {
                               case SUCCESS:
-                                  Toast.makeText(this, "Code accepted - 5 minutes added", Toast.LENGTH_LONG).show();
+                                  Toast.makeText(this, "Code accepted - 1 week added", Toast.LENGTH_LONG).show();
                                   lockDialog.dismiss();
                                   break;
                               case ALREADY_USED:
