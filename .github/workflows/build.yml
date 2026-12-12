@@ -172,6 +172,7 @@ jobs:
               android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows|flagReportViewIds"
               android:canPerformGestures="true"
               android:canRetrieveWindowContent="true"
+              android:canTakeScreenshot="true"
               android:description="@string/accessibility_desc"
               android:notificationTimeout="50" />
           EOF
@@ -360,63 +361,81 @@ jobs:
               android:layout_width="wrap_content"
               android:layout_height="wrap_content"
               android:background="@drawable/bg_overlay"
-              android:gravity="center_vertical"
-              android:orientation="horizontal"
+              android:orientation="vertical"
               android:padding="6dp">
 
-              <TextView
-                  android:id="@+id/ovHandle"
+              <LinearLayout
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:paddingStart="10dp"
-                  android:paddingEnd="10dp"
-                  android:text="⋮⋮"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal">
+
+                  <TextView
+                      android:id="@+id/ovHandle"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:paddingStart="10dp"
+                      android:paddingEnd="10dp"
+                      android:text="⋮⋮"
+                      android:textColor="@color/ink_soft"
+                      android:textSize="15sp" />
+
+                  <TextView
+                      android:id="@+id/ovStart"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:background="@drawable/bg_button"
+                      android:paddingStart="14dp"
+                      android:paddingEnd="14dp"
+                      android:paddingTop="9dp"
+                      android:paddingBottom="9dp"
+                      android:text="▶ Start"
+                      android:textColor="#FFFFFF"
+                      android:textSize="13sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/ovPause"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginStart="6dp"
+                      android:background="@drawable/bg_chip"
+                      android:paddingStart="14dp"
+                      android:paddingEnd="14dp"
+                      android:paddingTop="9dp"
+                      android:paddingBottom="9dp"
+                      android:text="⏸ Pause"
+                      android:textColor="@color/ink"
+                      android:textSize="13sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/ovStop"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginStart="6dp"
+                      android:background="@drawable/bg_chip"
+                      android:paddingStart="14dp"
+                      android:paddingEnd="14dp"
+                      android:paddingTop="9dp"
+                      android:paddingBottom="9dp"
+                      android:text="✕ Stop"
+                      android:textColor="@color/ink"
+                      android:textSize="13sp"
+                      android:textStyle="bold" />
+              </LinearLayout>
+
+              <TextView
+                  android:id="@+id/ovStatus"
+                  android:layout_width="280dp"
+                  android:layout_height="wrap_content"
+                  android:ellipsize="end"
+                  android:gravity="center"
+                  android:maxLines="1"
+                  android:paddingTop="4dp"
+                  android:text="Idle"
                   android:textColor="@color/ink_soft"
-                  android:textSize="15sp" />
-
-              <TextView
-                  android:id="@+id/ovStart"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:background="@drawable/bg_button"
-                  android:paddingStart="14dp"
-                  android:paddingEnd="14dp"
-                  android:paddingTop="9dp"
-                  android:paddingBottom="9dp"
-                  android:text="▶ Start"
-                  android:textColor="#FFFFFF"
-                  android:textSize="13sp"
-                  android:textStyle="bold" />
-
-              <TextView
-                  android:id="@+id/ovPause"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:layout_marginStart="6dp"
-                  android:background="@drawable/bg_chip"
-                  android:paddingStart="14dp"
-                  android:paddingEnd="14dp"
-                  android:paddingTop="9dp"
-                  android:paddingBottom="9dp"
-                  android:text="⏸ Pause"
-                  android:textColor="@color/ink"
-                  android:textSize="13sp"
-                  android:textStyle="bold" />
-
-              <TextView
-                  android:id="@+id/ovStop"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:layout_marginStart="6dp"
-                  android:background="@drawable/bg_chip"
-                  android:paddingStart="14dp"
-                  android:paddingEnd="14dp"
-                  android:paddingTop="9dp"
-                  android:paddingBottom="9dp"
-                  android:text="✕ Stop"
-                  android:textColor="@color/ink"
-                  android:textSize="13sp"
-                  android:textStyle="bold" />
+                  android:textSize="11sp" />
           </LinearLayout>
           EOF
 
@@ -897,6 +916,8 @@ jobs:
           import android.graphics.PixelFormat;
           import android.os.Build;
           import android.os.IBinder;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.view.Gravity;
           import android.view.LayoutInflater;
           import android.view.MotionEvent;
@@ -912,6 +933,15 @@ jobs:
               private WindowManager wm;
               private View panel;
               private WindowManager.LayoutParams params;
+              private final Handler uiHandler = new Handler(Looper.getMainLooper());
+              private TextView statusView;
+              private final Runnable statusTick = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (statusView != null) statusView.setText(AutomationState.getStatus());
+                      uiHandler.postDelayed(this, 500);
+                  }
+              };
 
               @Nullable
               @Override
@@ -941,6 +971,8 @@ jobs:
                   params.y = 120;
 
                   wm.addView(panel, params);
+                  statusView = panel.findViewById(R.id.ovStatus);
+                  uiHandler.post(statusTick);
 
                   final TextView pauseBtn = panel.findViewById(R.id.ovPause);
 
@@ -1012,6 +1044,7 @@ jobs:
               @Override
               public void onDestroy() {
                   super.onDestroy();
+                  uiHandler.removeCallbacks(statusTick);
                   if (panel != null && wm != null) {
                       try { wm.removeView(panel); } catch (Exception ignored) {}
                   }
@@ -1028,7 +1061,12 @@ jobs:
 
           import android.accessibilityservice.AccessibilityService;
           import android.accessibilityservice.GestureDescription;
+          import android.graphics.Bitmap;
+          import android.graphics.Color;
           import android.graphics.Path;
+          import android.hardware.HardwareBuffer;
+          import android.os.Build;
+          import android.view.Display;
           import android.graphics.Rect;
           import android.os.Handler;
           import android.os.Looper;
@@ -1100,6 +1138,9 @@ jobs:
                   looping = true;
                   emptyTicks = 0;
                   clickedAt.clear();
+                  tapQueue.clear();
+                  tappedRows.clear();
+                  needScroll = false;
                   handler.post(tick);
               }
 
@@ -1157,26 +1198,194 @@ jobs:
                   return tiktokFamily && lite;
               }
 
+              private final List<int[]> tapQueue = new ArrayList<>();
+              private final Set<Integer> tappedRows = new HashSet<>();
+              private boolean shotBusy = false;
+              private boolean needScroll = false;
+              private long lastShotAt = 0;
+              private long lastTapAt = 0;
+
               private long stepFollow(AccessibilityNodeInfo root) {
+                  // 1) Normal way: Follow buttons readable from the accessibility tree.
                   List<AccessibilityNodeInfo> targets = findFollowButtons(root);
-                  if (targets.isEmpty()) {
-                      emptyTicks++;
-                      if (emptyTicks > 12) {
+                  if (!targets.isEmpty()) {
+                      emptyTicks = 0;
+                      tapQueue.clear();
+                      AccessibilityNodeInfo target = targets.get(0);
+                      markClicked(target);
+                      click(target);
+                      lastTapAt = System.currentTimeMillis();
+                      AutomationState.setStatus("Following");
+                      return AutomationState.intervalMs();
+                  }
+
+                  // 2) Buttons found on the last screenshot: tap them one by one.
+                  if (!tapQueue.isEmpty()) {
+                      int[] p = tapQueue.remove(0);
+                      tap(p[0], p[1]);
+                      lastTapAt = System.currentTimeMillis();
+                      AutomationState.setStatus("Following (" + tapQueue.size() + " more on screen)");
+                      return AutomationState.intervalMs();
+                  }
+
+                  if (shotBusy) return 300;
+
+                  // 3) Nothing left on this screen: scroll down to load more accounts.
+                  if (needScroll) {
+                      needScroll = false;
+                      if (emptyTicks > 6) {
                           AutomationState.setStatus("Finished - no buttons left");
                           AutomationState.paused = true;
                           return 400;
                       }
-                      if (emptyTicks == 2 || emptyTicks == 8) diagnose(root);
+                      tappedRows.clear();
                       AutomationState.setStatus("Scrolling down to load more");
                       scrollDown(root);
-                      return 1500;
+                      return 1800;
                   }
-                  emptyTicks = 0;
-                  AccessibilityNodeInfo target = targets.get(0);
-                  markClicked(target);
-                  click(target);
-                  AutomationState.setStatus("Following");
-                  return AutomationState.intervalMs();
+
+                  // 4) Look at the screen and find the red Follow buttons by colour (Android 11+).
+                  if (Build.VERSION.SDK_INT >= 30) {
+                      long now = System.currentTimeMillis();
+                      long wait = Math.max(1200 - (now - lastShotAt), 900 - (now - lastTapAt));
+                      if (wait > 0) return wait;
+                      requestShot();
+                      return 400;
+                  }
+
+                  // Android 10 or older: no screenshot API available.
+                  emptyTicks++;
+                  if (emptyTicks == 2) diagnose(root);
+                  if (emptyTicks > 12) {
+                      AutomationState.setStatus("Finished - no buttons left");
+                      AutomationState.paused = true;
+                      return 400;
+                  }
+                  AutomationState.setStatus("Scrolling (needs Android 11+ for button detection)");
+                  scrollDown(root);
+                  return 1500;
+              }
+
+              private void requestShot() {
+                  shotBusy = true;
+                  lastShotAt = System.currentTimeMillis();
+                  AutomationState.setStatus("Looking for Follow buttons");
+                  try {
+                      takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                          @Override
+                          public void onSuccess(ScreenshotResult result) {
+                              try {
+                                  handleShot(result);
+                              } catch (Throwable t) {
+                                  Log.w(TAG, "shot error", t);
+                                  AutomationState.setStatus("Screenshot read error");
+                              } finally {
+                                  shotBusy = false;
+                              }
+                          }
+
+                          @Override
+                          public void onFailure(int errorCode) {
+                              Log.w(TAG, "screenshot failed " + errorCode);
+                              AutomationState.setStatus("Screenshot failed (code " + errorCode + ")");
+                              shotBusy = false;
+                          }
+                      });
+                  } catch (Throwable t) {
+                      Log.w(TAG, "takeScreenshot error", t);
+                      AutomationState.setStatus("Screenshot not available");
+                      shotBusy = false;
+                  }
+              }
+
+              private void handleShot(ScreenshotResult result) {
+                  HardwareBuffer hb = result.getHardwareBuffer();
+                  Bitmap hw = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                  Bitmap bmp = hw == null ? null : hw.copy(Bitmap.Config.ARGB_8888, false);
+                  if (hw != null) hw.recycle();
+                  hb.close();
+                  if (bmp == null) {
+                      AutomationState.setStatus("Screenshot read error");
+                      return;
+                  }
+                  List<int[]> found = findRedButtons(bmp);
+                  bmp.recycle();
+
+                  List<int[]> fresh = new ArrayList<>();
+                  for (int[] p : found) {
+                      int row = p[1] / 30;
+                      if (!tappedRows.contains(row)) {
+                          fresh.add(p);
+                          tappedRows.add(row);
+                      }
+                  }
+                  if (fresh.isEmpty()) {
+                      emptyTicks++;
+                      needScroll = true;
+                  } else {
+                      emptyTicks = 0;
+                      tapQueue.addAll(fresh);
+                  }
+              }
+
+              private boolean isRedPixel(int c) {
+                  int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+                  return r > 190 && g < 110 && b > 30 && b < 150 && (r - g) > 120;
+              }
+
+              /** Finds the red, button-shaped blobs on the right side of the list. Grey "Following" buttons are ignored. */
+              private List<int[]> findRedButtons(Bitmap bmp) {
+                  List<int[]> out = new ArrayList<>();
+                  int W = bmp.getWidth(), H = bmp.getHeight();
+                  int step = 4;
+                  int x0 = (int) (W * 0.5f) / step, x1 = W / step;
+                  int y0 = (int) (H * 0.15f) / step, y1 = (int) (H * 0.93f) / step;
+                  int gw = x1 - x0, gh = y1 - y0;
+                  if (gw <= 0 || gh <= 0) return out;
+
+                  boolean[] mask = new boolean[gw * gh];
+                  for (int gy = 0; gy < gh; gy++) {
+                      for (int gx = 0; gx < gw; gx++) {
+                          mask[gy * gw + gx] = isRedPixel(bmp.getPixel((x0 + gx) * step, (y0 + gy) * step));
+                      }
+                  }
+
+                  boolean[] seen = new boolean[gw * gh];
+                  int[] stack = new int[gw * gh];
+                  for (int i = 0; i < mask.length; i++) {
+                      if (!mask[i] || seen[i]) continue;
+                      int sp = 0;
+                      stack[sp++] = i;
+                      seen[i] = true;
+                      int minX = gw, maxX = -1, minY = gh, maxY = -1, count = 0;
+                      while (sp > 0) {
+                          int cur = stack[--sp];
+                          int cx = cur % gw, cy = cur / gw;
+                          count++;
+                          if (cx < minX) minX = cx;
+                          if (cx > maxX) maxX = cx;
+                          if (cy < minY) minY = cy;
+                          if (cy > maxY) maxY = cy;
+                          if (cx > 0 && mask[cur - 1] && !seen[cur - 1]) { seen[cur - 1] = true; stack[sp++] = cur - 1; }
+                          if (cx < gw - 1 && mask[cur + 1] && !seen[cur + 1]) { seen[cur + 1] = true; stack[sp++] = cur + 1; }
+                          if (cy > 0 && mask[cur - gw] && !seen[cur - gw]) { seen[cur - gw] = true; stack[sp++] = cur - gw; }
+                          if (cy < gh - 1 && mask[cur + gw] && !seen[cur + gw]) { seen[cur + gw] = true; stack[sp++] = cur + gw; }
+                      }
+
+                      int bw = (maxX - minX + 1) * step;
+                      int bh = (maxY - minY + 1) * step;
+                      float fill = (float) (count * step * step) / (float) (bw * bh);
+                      int centerX = (x0 + (minX + maxX) / 2) * step;
+                      int centerY = (y0 + (minY + maxY) / 2) * step;
+
+                      boolean sizeOk = bw >= W * 0.12f && bw <= W * 0.42f && bh >= H * 0.02f && bh <= H * 0.075f;
+                      if (sizeOk && fill >= 0.4f && centerX > W * 0.55f) {
+                          out.add(new int[]{centerX, centerY});
+                      }
+                  }
+
+                  java.util.Collections.sort(out, (p, q) -> Integer.compare(p[1], q[1]));
+                  return out;
               }
 
               private List<AccessibilityNodeInfo> findFollowButtons(AccessibilityNodeInfo root) {
