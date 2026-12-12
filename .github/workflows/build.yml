@@ -92,8 +92,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 4
-                  versionName "1.3"
+                  versionCode 5
+                  versionName "1.4"
               }
 
               buildTypes {
@@ -611,7 +611,7 @@ jobs:
                               android:id="@+id/speedValue"
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
-                              android:text="150 / min"
+                              android:text="400 / min"
                               android:textColor="@color/purple"
                               android:textSize="17sp"
                               android:textStyle="bold" />
@@ -622,8 +622,8 @@ jobs:
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
                           android:layout_marginTop="10dp"
-                          android:max="480"
-                          android:progress="150"
+                          android:max="1200"
+                          android:progress="400"
                           android:progressTint="@color/purple"
                           android:thumbTint="@color/purple"
                           android:progressBackgroundTint="@color/track" />
@@ -813,7 +813,7 @@ jobs:
 
               public static int intervalMs() {
                   int s = Math.max(30, speedPerMinute);
-                  return Math.max(200, 60000 / s);
+                  return Math.max(30, 60000 / s);
               }
           }
           EOF
@@ -919,7 +919,7 @@ jobs:
 
               private TextView speedValue;
               private SeekBar speedBar;
-              private int speed = 150;
+              private int speed = 400;
 
               private final ActivityResultLauncher<Intent> captureLauncher =
                       registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -955,14 +955,15 @@ jobs:
                       @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
                           speed = Math.max(30, p);
                           speedValue.setText(speed + " / min");
+                      if (fromUser) highlight(-1);
                       }
                       @Override public void onStartTrackingTouch(SeekBar sb) {}
                       @Override public void onStopTrackingTouch(SeekBar sb) {}
                   });
 
-                  findViewById(R.id.chipSlow).setOnClickListener(v -> setSpeed(60));
-                  findViewById(R.id.chipNormal).setOnClickListener(v -> setSpeed(150));
-                  findViewById(R.id.chipFast).setOnClickListener(v -> setSpeed(300));
+                  findViewById(R.id.chipSlow).setOnClickListener(v -> setSpeed(150));
+                  findViewById(R.id.chipNormal).setOnClickListener(v -> setSpeed(400));
+                  findViewById(R.id.chipFast).setOnClickListener(v -> setSpeed(900));
 
                   findViewById(R.id.btnStart).setOnClickListener(v -> startAutomation());
               }
@@ -971,6 +972,16 @@ jobs:
                   speed = v;
                   speedBar.setProgress(v);
                   speedValue.setText(v + " / min");
+                  highlight(v == 150 ? 0 : v == 400 ? 1 : v == 900 ? 2 : -1);
+              }
+
+              private void highlight(int active) {
+                  int[] ids = {R.id.chipSlow, R.id.chipNormal, R.id.chipFast};
+                  for (int i = 0; i < ids.length; i++) {
+                      TextView t = findViewById(ids[i]);
+                      t.setBackgroundResource(i == active ? R.drawable.bg_chip_selected : R.drawable.bg_chip);
+                      t.setTextColor(ContextCompat.getColor(this, i == active ? R.color.purple : R.color.ink_soft));
+                  }
               }
 
               private boolean canOverlay() {
@@ -1271,6 +1282,7 @@ jobs:
           import android.os.Looper;
           import android.util.Log;
           import android.widget.Toast;
+          import android.view.ViewConfiguration;
           import android.view.accessibility.AccessibilityEvent;
           import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -1337,9 +1349,11 @@ jobs:
                   looping = true;
                   emptyTicks = 0;
                   clickedAt.clear();
-                  tapQueue.clear();
-                  tappedRows.clear();
                   needScroll = false;
+                  scrollInProgress = false;
+                  readyAt = 0;
+                  lastPkgCheck = 0;
+                  pkgOk = false;
                   handler.post(tick);
               }
 
@@ -1347,6 +1361,9 @@ jobs:
                   looping = false;
                   handler.removeCallbacks(tick);
               }
+
+              private long lastPkgCheck = 0;
+              private boolean pkgOk = false;
 
               private final Runnable tick = new Runnable() {
                   @Override
@@ -1362,24 +1379,28 @@ jobs:
                               handler.postDelayed(this, 250);
                               return;
                           }
-                          AccessibilityNodeInfo root = getRootInActiveWindow();
-                          if (root == null) {
-                              AutomationState.setStatus("Waiting for screen");
+                          long now = System.currentTimeMillis();
+                          if (now - lastPkgCheck > 700) {
+                              lastPkgCheck = now;
+                              AccessibilityNodeInfo root = getRootInActiveWindow();
+                              String pkg = (root == null || root.getPackageName() == null)
+                                      ? "" : root.getPackageName().toString();
+                              pkgOk = root != null && isTargetApp(pkg);
+                              if (!pkgOk) {
+                                  AutomationState.setStatus(root == null
+                                          ? "Waiting for screen"
+                                          : "Open TikTok Lite followers list (now: " + pkg + ")");
+                              }
+                          }
+                          if (!pkgOk) {
                               handler.postDelayed(this, 400);
                               return;
                           }
-                          String pkg = root.getPackageName() == null
-                                  ? "" : root.getPackageName().toString();
-                          if (!isTargetApp(pkg)) {
-                              AutomationState.setStatus("Open TikTok Lite followers list (now: " + pkg + ")");
-                              handler.postDelayed(this, 600);
-                              return;
-                          }
-                          delay = stepFollow(root);
+                          delay = stepFollow();
                       } catch (Exception e) {
                           Log.w(TAG, "tick error", e);
                       }
-                      handler.postDelayed(this, Math.max(200, delay));
+                      handler.postDelayed(this, Math.max(30, delay));
                   }
               };
 
@@ -1397,84 +1418,157 @@ jobs:
                   return tiktokFamily && lite;
               }
 
-              private final List<int[]> tapQueue = new ArrayList<>();
-              private final Set<Integer> tappedRows = new HashSet<>();
               private boolean needScroll = false;
-              private long lastTapAt = 0;
+              private boolean scrollInProgress = false;
+              private long readyAt = 0;
+              private float rowPitch = 0;
+              private int lastW = 0, lastH = 0;
 
-              private long stepFollow(AccessibilityNodeInfo root) {
-                  // 1) Normal way: Follow buttons readable from the accessibility tree.
-                  List<AccessibilityNodeInfo> targets = findFollowButtons(root);
-                  if (!targets.isEmpty()) {
-                      emptyTicks = 0;
-                      tapQueue.clear();
-                      AccessibilityNodeInfo target = targets.get(0);
-                      markClicked(target);
-                      click(target);
-                      lastTapAt = System.currentTimeMillis();
-                      AutomationState.setStatus("Following");
-                      return AutomationState.intervalMs();
-                  }
+              private long stepFollow() {
+                  if (scrollInProgress) return 60;
+                  long now = System.currentTimeMillis();
+                  if (now < readyAt) return Math.max(20, readyAt - now);
 
-                  // 2) Buttons found on the last screen scan: tap them one by one.
-                  if (!tapQueue.isEmpty()) {
-                      int[] p = tapQueue.remove(0);
-                      tap(p[0], p[1]);
-                      lastTapAt = System.currentTimeMillis();
-                      AutomationState.setStatus("Following (" + tapQueue.size() + " more on screen)");
-                      return AutomationState.intervalMs();
-                  }
-
-                  // 3) Nothing left on this screen: scroll down to load more accounts.
+                  // After following everything visible: scroll exactly one page.
                   if (needScroll) {
                       needScroll = false;
-                      if (emptyTicks > 6) {
-                          AutomationState.setStatus("Finished - no buttons left");
-                          AutomationState.paused = true;
-                          return 400;
-                      }
-                      tappedRows.clear();
-                      AutomationState.setStatus("Scrolling down to load more");
-                      scrollDown(root);
-                      return 1800;
+                      AutomationState.setStatus("Scrolling to next accounts");
+                      doScroll();
+                      return 60;
                   }
 
-                  // 4) Look at the screen and find the red Follow buttons by colour.
-                  if (ScreenGrabber.ready()) {
-                      long wait = 800 - (System.currentTimeMillis() - lastTapAt);
-                      if (wait > 0) return wait;
-                      scanScreen();
-                      return 300;
+                  if (!ScreenGrabber.ready()) {
+                      AutomationState.setStatus("Screen capture is off - press Show Overlay Menu in the app again");
+                      return 1000;
                   }
 
-                  AutomationState.setStatus("Screen capture is off - press Show Overlay Menu in the app again");
-                  return 1000;
+                  scanScreen();
+                  return 20;
               }
 
               private void scanScreen() {
+                  long now = System.currentTimeMillis();
                   Bitmap bmp = ScreenGrabber.grab();
                   if (bmp == null) {
                       AutomationState.setStatus("Waiting for screen image");
+                      readyAt = now + 300;
                       return;
                   }
-                  AutomationState.setStatus("Looking for Follow buttons");
+                  lastW = bmp.getWidth();
+                  lastH = bmp.getHeight();
                   List<int[]> found = findRedButtons(bmp);
 
-                  List<int[]> fresh = new ArrayList<>();
-                  for (int[] p : found) {
-                      int row = p[1] / 30;
-                      if (!tappedRows.contains(row)) {
-                          fresh.add(p);
-                          tappedRows.add(row);
-                      }
-                  }
-                  if (fresh.isEmpty()) {
+                  if (found.isEmpty()) {
                       emptyTicks++;
-                      needScroll = true;
-                  } else {
-                      emptyTicks = 0;
-                      tapQueue.addAll(fresh);
+                      if (emptyTicks > 8) {
+                          AutomationState.setStatus("Finished - no buttons left");
+                          AutomationState.paused = true;
+                          readyAt = now + 400;
+                          return;
+                      }
+                      if (emptyTicks % 2 == 1) {
+                          AutomationState.setStatus("Waiting for more accounts to load");
+                          readyAt = now + 700;
+                      } else {
+                          needScroll = true;
+                      }
+                      return;
                   }
+
+                  emptyTicks = 0;
+
+                  // Measure the distance between rows so the scroll can be exact.
+                  float best = 0;
+                  for (int i = 1; i < found.size(); i++) {
+                      int d = found.get(i)[1] - found.get(i - 1)[1];
+                      if (d >= lastW * 0.12f && d <= lastW * 0.30f && (best == 0 || d < best)) best = d;
+                  }
+                  if (best > 0) rowPitch = best;
+
+                  long dur = tapBurst(found);
+                  AutomationState.setStatus("Following " + found.size() + " accounts");
+                  needScroll = true;
+                  readyAt = now + dur + 150;
+              }
+
+              /** Taps all given points in ONE gesture, one tap every intervalMs. Returns how long it takes. */
+              private long tapBurst(List<int[]> pts) {
+                  int gap = AutomationState.intervalMs();
+                  int maxStrokes = Math.max(1, Math.min(10, GestureDescription.getMaxStrokeCount()));
+                  long total = 0;
+                  for (int from = 0; from < pts.size(); from += maxStrokes) {
+                      int end = Math.min(pts.size(), from + maxStrokes);
+                      GestureDescription.Builder b = new GestureDescription.Builder();
+                      for (int i = from; i < end; i++) {
+                          Path p = new Path();
+                          p.moveTo(pts.get(i)[0], pts.get(i)[1]);
+                          b.addStroke(new GestureDescription.StrokeDescription(p, (long) (i - from) * gap, 25));
+                      }
+                      final GestureDescription g = b.build();
+                      long delayMs = (long) from * gap;
+                      if (delayMs == 0) {
+                          dispatchGesture(g, null, null);
+                      } else {
+                          handler.postDelayed(() -> dispatchGesture(g, null, null), delayMs);
+                      }
+                      total = (long) end * gap + 30;
+                  }
+                  return total;
+              }
+
+              /**
+               * Scrolls by (visible rows - 1) rows, so the last row you just followed becomes the first row on
+               * screen and every new account is fully visible. The finger slows to a stop before lifting, so the
+               * list does not fling past the target.
+               */
+              private void doScroll() {
+                  int W = lastW > 0 ? lastW : screenWidth;
+                  int H = lastH > 0 ? lastH : screenHeight;
+                  float pitch = rowPitch > 0 ? rowPitch : W * 0.2f;
+                  float top = H * 0.155f, bottom = H * 0.935f;
+                  int rows = Math.max(2, (int) ((bottom - top) / pitch));
+                  int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+                  float dist = (rows - 1) * pitch + slop;
+
+                  final int x = (int) (W * 0.35f);
+                  int startY = (int) (bottom - H * 0.02f);
+                  final int endY = (int) Math.max(top + 10, startY - dist);
+
+                  scrollInProgress = true;
+                  Path p1 = new Path();
+                  p1.moveTo(x, startY);
+                  p1.lineTo(x, endY);
+                  final GestureDescription.StrokeDescription s1 =
+                          new GestureDescription.StrokeDescription(p1, 0, 280, true);
+
+                  boolean ok = dispatchGesture(new GestureDescription.Builder().addStroke(s1).build(),
+                          new GestureResultCallback() {
+                              @Override
+                              public void onCompleted(GestureDescription g) {
+                                  Path p2 = new Path();
+                                  p2.moveTo(x, endY);
+                                  p2.lineTo(x, endY - 1);
+                                  GestureDescription.StrokeDescription s2 = s1.continueStroke(p2, 0, 140, false);
+                                  boolean ok2 = dispatchGesture(new GestureDescription.Builder().addStroke(s2).build(),
+                                          new GestureResultCallback() {
+                                              @Override
+                                              public void onCompleted(GestureDescription g2) { finishScroll(); }
+
+                                              @Override
+                                              public void onCancelled(GestureDescription g2) { finishScroll(); }
+                                          }, null);
+                                  if (!ok2) finishScroll();
+                              }
+
+                              @Override
+                              public void onCancelled(GestureDescription g) { finishScroll(); }
+                          }, null);
+                  if (!ok) finishScroll();
+              }
+
+              private void finishScroll() {
+                  scrollInProgress = false;
+                  readyAt = System.currentTimeMillis() + 300;
               }
 
               private boolean isRedPixel(int c) {
