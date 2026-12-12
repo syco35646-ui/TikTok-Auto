@@ -92,8 +92,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 5
-                  versionName "1.4"
+                  versionCode 6
+                  versionName "1.5"
               }
 
               buildTypes {
@@ -1352,6 +1352,8 @@ jobs:
                   needScroll = false;
                   scrollInProgress = false;
                   readyAt = 0;
+                  endWaiting = false;
+                  endWaits = 0;
                   lastPkgCheck = 0;
                   pkgOk = false;
                   handler.post(tick);
@@ -1424,10 +1426,23 @@ jobs:
               private float rowPitch = 0;
               private int lastW = 0, lastH = 0;
 
+              private static final long END_WAIT_MS = 30000;   // wait when the list has ended
+              private static final int MAX_END_WAITS = 5;      // give up after this many waits in a row with nothing new
+              private boolean endWaiting = false;
+              private int endWaits = 0;
+
               private long stepFollow() {
                   if (scrollInProgress) return 60;
                   long now = System.currentTimeMillis();
-                  if (now < readyAt) return Math.max(20, readyAt - now);
+                  if (now < readyAt) {
+                      if (endWaiting) {
+                          AutomationState.setStatus("List ended - retrying in "
+                                  + ((readyAt - now + 999) / 1000) + "s (" + endWaits + "/" + MAX_END_WAITS + ")");
+                          return Math.min(1000, Math.max(20, readyAt - now));
+                      }
+                      return Math.max(20, readyAt - now);
+                  }
+                  endWaiting = false;
 
                   // After following everything visible: scroll exactly one page.
                   if (needScroll) {
@@ -1460,10 +1475,19 @@ jobs:
 
                   if (found.isEmpty()) {
                       emptyTicks++;
-                      if (emptyTicks > 8) {
-                          AutomationState.setStatus("Finished - no buttons left");
-                          AutomationState.paused = true;
-                          readyAt = now + 400;
+                      if (emptyTicks > 4) {
+                          // List seems to have ended: wait for more followers to load, then try again.
+                          endWaits++;
+                          if (endWaits > MAX_END_WAITS) {
+                              AutomationState.setStatus("Finished - no more accounts");
+                              AutomationState.paused = true;
+                              readyAt = now + 400;
+                              return;
+                          }
+                          emptyTicks = 0;
+                          endWaiting = true;
+                          needScroll = true;   // scroll again after the wait to trigger loading
+                          readyAt = now + END_WAIT_MS;
                           return;
                       }
                       if (emptyTicks % 2 == 1) {
@@ -1476,6 +1500,7 @@ jobs:
                   }
 
                   emptyTicks = 0;
+                  endWaits = 0;
 
                   // Measure the distance between rows so the scroll can be exact.
                   float best = 0;
