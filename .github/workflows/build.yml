@@ -92,8 +92,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 6
-                  versionName "1.5"
+                  versionCode 8
+                  versionName "1.7"
               }
 
               buildTypes {
@@ -176,7 +176,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string name="app_name">TikTok Auto</string>
-              <string name="accessibility_desc">Lets TikTok Auto tap Follow buttons in TikTok Lite for you.</string>
+              <string name="accessibility_desc">Lets TikTok Auto tap Follow and Unfollow buttons in TikTok for you.</string>
           </resources>
           EOF
 
@@ -321,6 +321,16 @@ jobs:
               android:viewportWidth="24" android:viewportHeight="24">
               <path android:fillColor="#6D28D9"
                   android:pathData="M15,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM6,10L6,7L4,7v3L1,10v2h3v3h2v-3h3v-2L6,10zM15,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z" />
+          </vector>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_unfollow.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="28dp" android:height="28dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#6D28D9"
+                  android:pathData="M14,8c0,-2.21 -1.79,-4 -4,-4S6,5.79 6,8s1.79,4 4,4 4,-1.79 4,-4zM17,10v2h6v-2h-6zM2,18v2h16v-2c0,-2.66 -5.33,-4 -8,-4S2,15.34 2,18z" />
           </vector>
           EOF
 
@@ -682,6 +692,7 @@ jobs:
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
                       android:layout_marginTop="14dp"
+                      android:id="@+id/cardFollow"
                       android:background="@drawable/bg_card_selected"
                       android:orientation="vertical"
                       android:padding="16dp">
@@ -731,6 +742,46 @@ jobs:
                           android:textSize="13sp" />
                   </LinearLayout>
 
+                  <LinearLayout
+                      android:id="@+id/cardUnfollow"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="14dp"
+                      android:background="@drawable/bg_card"
+                      android:orientation="vertical"
+                      android:padding="16dp">
+
+                      <FrameLayout
+                          android:layout_width="48dp"
+                          android:layout_height="48dp"
+                          android:background="@drawable/bg_badge">
+
+                          <ImageView
+                              android:layout_width="26dp"
+                              android:layout_height="26dp"
+                              android:layout_gravity="center"
+                              android:src="@drawable/ic_unfollow"
+                              android:contentDescription="Unfollow" />
+                      </FrameLayout>
+
+                      <TextView
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="12dp"
+                          android:text="Unfollow"
+                          android:textColor="@color/ink"
+                          android:textSize="19sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="6dp"
+                          android:text="Unfollow accounts automatically in the regular TikTok app (open your Following list)"
+                          android:textColor="@color/ink_soft"
+                          android:textSize="13sp" />
+                  </LinearLayout>
+
                   <TextView
                       android:id="@+id/btnStart"
                       android:layout_width="match_parent"
@@ -750,7 +801,7 @@ jobs:
                       android:layout_height="wrap_content"
                       android:layout_marginTop="12dp"
                       android:gravity="center"
-                      android:text="TikTok Lite only - open it yourself, then press Start on the overlay"
+                      android:text="Open TikTok yourself, go to the list, then press Start on the overlay"
                       android:textColor="@color/ink_soft"
                       android:textSize="13sp" />
 
@@ -789,6 +840,7 @@ jobs:
               public static volatile int speedPerMinute = 150;
               public static volatile boolean running = false;
               public static volatile boolean paused = false;
+              public static volatile int mode = 0;   // 0 = follow (TikTok Lite), 1 = unfollow (TikTok)
 
               private static volatile String status = "Idle";
 
@@ -920,6 +972,7 @@ jobs:
               private TextView speedValue;
               private SeekBar speedBar;
               private int speed = 400;
+              private int mode = 0;
 
               private final ActivityResultLauncher<Intent> captureLauncher =
                       registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -929,7 +982,9 @@ jobs:
                               svc.putExtra("data", result.getData());
                               ContextCompat.startForegroundService(this, svc);
                               Toast.makeText(this,
-                                      "Overlay is ready. Open TikTok Lite yourself, go to the followers list, then press Start.",
+                                      AutomationState.mode == 1
+                                              ? "Overlay is ready. Open the regular TikTok app, go to your Following list, then press Start."
+                                              : "Overlay is ready. Open TikTok Lite yourself, go to the followers list, then press Start.",
                                       Toast.LENGTH_LONG).show();
                           } else {
                               Toast.makeText(this,
@@ -955,7 +1010,7 @@ jobs:
                       @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
                           speed = Math.max(30, p);
                           speedValue.setText(speed + " / min");
-                      if (fromUser) highlight(-1);
+                          if (fromUser) highlight(-1);
                       }
                       @Override public void onStartTrackingTouch(SeekBar sb) {}
                       @Override public void onStopTrackingTouch(SeekBar sb) {}
@@ -965,6 +1020,10 @@ jobs:
                   findViewById(R.id.chipNormal).setOnClickListener(v -> setSpeed(400));
                   findViewById(R.id.chipFast).setOnClickListener(v -> setSpeed(900));
 
+                  findViewById(R.id.cardFollow).setOnClickListener(v -> setMode(0));
+                  findViewById(R.id.cardUnfollow).setOnClickListener(v -> setMode(1));
+                  setMode(0);
+
                   findViewById(R.id.btnStart).setOnClickListener(v -> startAutomation());
               }
 
@@ -973,6 +1032,17 @@ jobs:
                   speedBar.setProgress(v);
                   speedValue.setText(v + " / min");
                   highlight(v == 150 ? 0 : v == 400 ? 1 : v == 900 ? 2 : -1);
+              }
+
+              private void setMode(int m) {
+                  mode = m;
+                  AutomationState.mode = m;
+                  findViewById(R.id.cardFollow).setBackgroundResource(
+                          m == 0 ? R.drawable.bg_card_selected : R.drawable.bg_card);
+                  findViewById(R.id.cardUnfollow).setBackgroundResource(
+                          m == 1 ? R.drawable.bg_card_selected : R.drawable.bg_card);
+                  // Unfollow defaults to Fast; Follow defaults to Normal. You can still change it after.
+                  setSpeed(m == 1 ? 900 : 400);
               }
 
               private void highlight(int active) {
@@ -1007,6 +1077,7 @@ jobs:
                       Toast.makeText(this, "Enable TikTok Auto accessibility first", Toast.LENGTH_LONG).show();
                       return;
                   }
+                  AutomationState.mode = mode;
                   AutomationState.speedPerMinute = speed;
                   AutomationState.running = false;
                   AutomationState.paused = false;
@@ -1354,6 +1425,10 @@ jobs:
                   readyAt = 0;
                   endWaiting = false;
                   endWaits = 0;
+                  verifying = false;
+                  burstsSinceScroll = 0;
+                  lastBurstHashValid = false;
+                  sameHashCount = 0;
                   lastPkgCheck = 0;
                   pkgOk = false;
                   handler.post(tick);
@@ -1391,7 +1466,7 @@ jobs:
                               if (!pkgOk) {
                                   AutomationState.setStatus(root == null
                                           ? "Waiting for screen"
-                                          : "Open TikTok Lite followers list (now: " + pkg + ")");
+                                          : (AutomationState.mode == 1 ? "Open the TikTok Following list (now: " : "Open TikTok Lite followers list (now: ") + pkg + ")");
                               }
                           }
                           if (!pkgOk) {
@@ -1406,17 +1481,19 @@ jobs:
                   }
               };
 
-              /** Only TikTok Lite is accepted. Regular TikTok is ignored. */
+              /** Follow mode = TikTok Lite only. Unfollow mode = regular TikTok only. */
               private boolean isTargetApp(String pkg) {
                   if (pkg == null || pkg.isEmpty()) return false;
                   String p = pkg.toLowerCase(Locale.US);
                   if (p.equals(getPackageName())) return false;
-                  if (p.equals("com.zhiliaoapp.musically")) return false;   // regular TikTok
-                  if (p.equals("com.ss.android.ugc.trill")) return false;   // regular TikTok (Asia)
 
                   boolean tiktokFamily = p.contains("tiktok") || p.contains("musically")
                           || p.contains("aweme") || p.contains("trill") || p.contains("ugc");
                   boolean lite = p.contains("lite") || p.endsWith(".go") || p.contains("musically.go");
+
+                  if (AutomationState.mode == 1) {
+                      return tiktokFamily && !lite;
+                  }
                   return tiktokFamily && lite;
               }
 
@@ -1428,11 +1505,12 @@ jobs:
 
               private static final long END_WAIT_MS = 30000;   // wait when the list has ended
               private static final int MAX_END_WAITS = 5;      // give up after this many waits in a row with nothing new
+              private static final long UNFOLLOW_VERIFY_MS = 220; // short settle time before re-checking in unfollow mode
               private boolean endWaiting = false;
               private int endWaits = 0;
 
               private long stepFollow() {
-                  if (scrollInProgress) return 60;
+                  if (scrollInProgress) return 40;
                   long now = System.currentTimeMillis();
                   if (now < readyAt) {
                       if (endWaiting) {
@@ -1449,7 +1527,7 @@ jobs:
                       needScroll = false;
                       AutomationState.setStatus("Scrolling to next accounts");
                       doScroll();
-                      return 60;
+                      return 40;
                   }
 
                   if (!ScreenGrabber.ready()) {
@@ -1461,6 +1539,12 @@ jobs:
                   return 20;
               }
 
+              private boolean verifying = false;
+              private int lastBurstHash = 0;
+              private boolean lastBurstHashValid = false;
+              private int burstsSinceScroll = 0;
+              private int sameHashCount = 0;
+
               private void scanScreen() {
                   long now = System.currentTimeMillis();
                   Bitmap bmp = ScreenGrabber.grab();
@@ -1471,12 +1555,20 @@ jobs:
                   }
                   lastW = bmp.getWidth();
                   lastH = bmp.getHeight();
+                  boolean unfollow = AutomationState.mode == 1;
                   List<int[]> found = findRedButtons(bmp);
+                  int hash = unfollow ? contentHash(bmp) : 0;
 
                   if (found.isEmpty()) {
+                      if (verifying) {
+                          // Unfollow mode: everything on this screen is done, move on.
+                          verifying = false;
+                          needScroll = true;
+                          return;
+                      }
                       emptyTicks++;
                       if (emptyTicks > 4) {
-                          // List seems to have ended: wait for more followers to load, then try again.
+                          // List seems to have ended: wait for more accounts to load, then try again.
                           endWaits++;
                           if (endWaits > MAX_END_WAITS) {
                               AutomationState.setStatus("Finished - no more accounts");
@@ -1486,17 +1578,30 @@ jobs:
                           }
                           emptyTicks = 0;
                           endWaiting = true;
-                          needScroll = true;   // scroll again after the wait to trigger loading
+                          needScroll = true;
                           readyAt = now + END_WAIT_MS;
                           return;
                       }
                       if (emptyTicks % 2 == 1) {
                           AutomationState.setStatus("Waiting for more accounts to load");
-                          readyAt = now + 700;
+                          readyAt = now + (unfollow ? 350 : 700);
                       } else {
                           needScroll = true;
                       }
                       return;
+                  }
+
+                  if (verifying && lastBurstHashValid && hash == lastBurstHash) {
+                      // Same screen as before the last burst: some taps did not work. Retry once, then move on.
+                      sameHashCount++;
+                      if (sameHashCount > 1) {
+                          verifying = false;
+                          sameHashCount = 0;
+                          needScroll = true;
+                          return;
+                      }
+                  } else {
+                      sameHashCount = 0;
                   }
 
                   emptyTicks = 0;
@@ -1511,9 +1616,33 @@ jobs:
                   if (best > 0) rowPitch = best;
 
                   long dur = tapBurst(found);
-                  AutomationState.setStatus("Following " + found.size() + " accounts");
-                  needScroll = true;
-                  readyAt = now + dur + 150;
+                  burstsSinceScroll++;
+                  AutomationState.setStatus((unfollow ? "Unfollowing " : "Following ") + found.size() + " accounts");
+
+                  if (unfollow && burstsSinceScroll < 40) {
+                      // Unfollow: check the screen again before scrolling (the list may shift up after unfollowing).
+                      verifying = true;
+                      lastBurstHash = hash;
+                      lastBurstHashValid = true;
+                      readyAt = now + dur + UNFOLLOW_VERIFY_MS;
+                  } else {
+                      verifying = false;
+                      needScroll = true;
+                      readyAt = now + dur + 120;
+                  }
+              }
+
+              /** Fingerprint of the name column, used to tell whether the list moved after a burst. */
+              private int contentHash(Bitmap bmp) {
+                  int W = bmp.getWidth(), H = bmp.getHeight();
+                  int h = 17;
+                  for (int y = (int) (H * 0.15f); y < (int) (H * 0.93f); y += 8) {
+                      for (int x = (int) (W * 0.18f); x < (int) (W * 0.5f); x += 8) {
+                          if (AutomationState.overlayIntersects(x - 4, y - 4, x + 4, y + 4)) continue;
+                          h = h * 31 + ((bmp.getPixel(x, y) >> 4) & 0x0F0F0F);
+                      }
+                  }
+                  return h;
               }
 
               /** Taps all given points in ONE gesture, one tap every intervalMs. Returns how long it takes. */
@@ -1560,6 +1689,10 @@ jobs:
                   final int endY = (int) Math.max(top + 10, startY - dist);
 
                   scrollInProgress = true;
+                  verifying = false;
+                  burstsSinceScroll = 0;
+                  lastBurstHashValid = false;
+                  sameHashCount = 0;
                   Path p1 = new Path();
                   p1.moveTo(x, startY);
                   p1.lineTo(x, endY);
@@ -1593,7 +1726,25 @@ jobs:
 
               private void finishScroll() {
                   scrollInProgress = false;
-                  readyAt = System.currentTimeMillis() + 300;
+                  readyAt = System.currentTimeMillis() + (AutomationState.mode == 1 ? 200 : 300);
+              }
+
+              private boolean isButtonPixel(int c) {
+                  return AutomationState.mode == 1 ? (isGreyPixel(c) || isDarkGreyPixel(c)) : isRedPixel(c);
+              }
+
+              /** Light-grey button background (the "Following" / "Friends" button in light mode). */
+              private boolean isGreyPixel(int c) {
+                  int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+                  int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+                  return mn >= 226 && mx <= 247 && (mx - mn) <= 7;
+              }
+
+              /** Dark-grey button background (the "Following" / "Friends" button in dark mode). */
+              private boolean isDarkGreyPixel(int c) {
+                  int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+                  int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+                  return mn >= 36 && mx <= 78 && (mx - mn) <= 8;
               }
 
               private boolean isRedPixel(int c) {
@@ -1601,7 +1752,7 @@ jobs:
                   return r > 190 && g < 110 && b > 30 && b < 150 && (r - g) > 120;
               }
 
-              /** Finds the red, button-shaped blobs on the right side of the list. Grey "Following" buttons are ignored. */
+              /** Finds the red, button-shaped blobs on the right side of the list. Grey "Following" buttons are ignored in follow mode. */
               private List<int[]> findRedButtons(Bitmap bmp) {
                   List<int[]> out = new ArrayList<>();
                   int W = bmp.getWidth(), H = bmp.getHeight();
@@ -1614,7 +1765,7 @@ jobs:
                   boolean[] mask = new boolean[gw * gh];
                   for (int gy = 0; gy < gh; gy++) {
                       for (int gx = 0; gx < gw; gx++) {
-                          mask[gy * gw + gx] = isRedPixel(bmp.getPixel((x0 + gx) * step, (y0 + gy) * step));
+                          mask[gy * gw + gx] = isButtonPixel(bmp.getPixel((x0 + gx) * step, (y0 + gy) * step));
                       }
                   }
 
