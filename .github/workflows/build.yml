@@ -92,8 +92,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 8
-                  versionName "1.7"
+                  versionCode 9
+                  versionName "2.0"
               }
 
               buildTypes {
@@ -122,6 +122,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.INTERNET" />
 
               <application
                   android:allowBackup="true"
@@ -948,9 +949,127 @@ jobs:
           }
           EOF
 
+          cat > app/src/main/java/com/venice/tiktokauto/UsageGate.java <<'EOF'
+          package com.venice.tiktokauto;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.os.Handler;
+          import android.os.Looper;
+
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.util.HashSet;
+          import java.util.Locale;
+          import java.util.Set;
+
+          /**
+           * Paid-usage gate. A code is checked against a small text file hosted online (one code per
+           * line, e.g. a GitHub Gist "raw" link). Replace CODES_URL below with your own file's link
+           * before building the app - see the setup steps you were given alongside this file.
+           */
+          public class UsageGate {
+
+              /** Replace this with the "raw" link to your own code list. */
+              public static final String CODES_URL =
+                      "https://gist.githubusercontent.com/REPLACE_WITH_YOUR_USERNAME/REPLACE_WITH_YOUR_GIST_ID/raw/codes.txt";
+
+              public static final long CODE_MINUTES = 5;
+              public static final long CODE_BONUS_MS = CODE_MINUTES * 60 * 1000L;
+              public static final String WHATSAPP_NUMBER = "923239638632";
+              public static final String LOCKED_MESSAGE =
+                      "Chat on WhatsApp +923239638632 to buy another code and add 5 more minutes of usage";
+
+              private static final String PREFS = "usage_gate";
+              private static final String KEY_EXPIRES = "expires_at";
+              private static final String KEY_USED = "used_codes";
+
+              public enum Result { SUCCESS, ALREADY_USED, INVALID, NETWORK_ERROR }
+
+              public interface Callback {
+                  void onResult(Result r);
+              }
+
+              private static SharedPreferences prefs(Context c) {
+                  return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+              }
+
+              public static boolean hasTimeLeft(Context c) {
+                  return System.currentTimeMillis() < prefs(c).getLong(KEY_EXPIRES, 0);
+              }
+
+              public static long remainingMs(Context c) {
+                  return Math.max(0, prefs(c).getLong(KEY_EXPIRES, 0) - System.currentTimeMillis());
+              }
+
+              /** Checks a typed code against the remote list, off the main thread, and reports back on it. */
+              public static void redeemAsync(Context ctx, String rawCode, Callback cb) {
+                  final Context app = ctx.getApplicationContext();
+                  final String code = rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.US);
+                  final Handler main = new Handler(Looper.getMainLooper());
+
+                  if (code.isEmpty()) {
+                      cb.onResult(Result.INVALID);
+                      return;
+                  }
+
+                  final SharedPreferences p = prefs(app);
+                  final Set<String> used = new HashSet<>(p.getStringSet(KEY_USED, new HashSet<>()));
+                  if (used.contains(code)) {
+                      cb.onResult(Result.ALREADY_USED);
+                      return;
+                  }
+
+                  new Thread(() -> {
+                      Result result;
+                      try {
+                          boolean found = fetchCodes().contains(code);
+                          if (found) {
+                              used.add(code);
+                              long newExpiry = Math.max(System.currentTimeMillis(), p.getLong(KEY_EXPIRES, 0))
+                                      + CODE_BONUS_MS;
+                              p.edit().putStringSet(KEY_USED, used).putLong(KEY_EXPIRES, newExpiry).apply();
+                              result = Result.SUCCESS;
+                          } else {
+                              result = Result.INVALID;
+                          }
+                      } catch (Exception e) {
+                          result = Result.NETWORK_ERROR;
+                      }
+                      final Result r = result;
+                      main.post(() -> cb.onResult(r));
+                  }).start();
+              }
+
+              private static Set<String> fetchCodes() throws Exception {
+                  Set<String> out = new HashSet<>();
+                  URL url = new URL(CODES_URL);
+                  HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                  conn.setConnectTimeout(8000);
+                  conn.setReadTimeout(8000);
+                  conn.setRequestProperty("Cache-Control", "no-cache");
+                  try (BufferedReader r = new BufferedReader(
+                          new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                      String line;
+                      while ((line = r.readLine()) != null) {
+                          String c = line.trim().toUpperCase(Locale.US);
+                          if (!c.isEmpty()) out.add(c);
+                      }
+                  } finally {
+                      conn.disconnect();
+                  }
+                  return out;
+              }
+          }
+          EOF
+
           cat > app/src/main/java/com/venice/tiktokauto/MainActivity.java <<'EOF'
           package com.venice.tiktokauto;
 
+          import android.app.AlertDialog;
           import android.content.Context;
           import android.content.Intent;
           import android.media.projection.MediaProjectionManager;
@@ -958,6 +1077,8 @@ jobs:
           import android.os.Bundle;
           import android.provider.Settings;
           import android.text.TextUtils;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
           import android.widget.SeekBar;
           import android.widget.TextView;
           import android.widget.Toast;
@@ -973,6 +1094,9 @@ jobs:
               private SeekBar speedBar;
               private int speed = 400;
               private int mode = 0;
+              private AlertDialog lockDialog;
+              private final android.os.Handler gateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+              private Runnable gateTick;
 
               private final ActivityResultLauncher<Intent> captureLauncher =
                       registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -1027,6 +1151,85 @@ jobs:
                   findViewById(R.id.btnStart).setOnClickListener(v -> startAutomation());
               }
 
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  gateTick = () -> {
+                      if (!UsageGate.hasTimeLeft(this)) {
+                          AutomationState.running = false;
+                          AutomationState.paused = false;
+                          AutomationState.setStatus("Locked");
+                          AutomationService running = AutomationService.getInstance();
+                          if (running != null) running.stopLoop();
+                          showLockDialog();
+                      } else if (lockDialog != null && lockDialog.isShowing()) {
+                          lockDialog.dismiss();
+                      }
+                      gateHandler.postDelayed(gateTick, 3000);
+                  };
+                  gateHandler.post(gateTick);
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  gateHandler.removeCallbacksAndMessages(null);
+              }
+
+              /** Locked screen: shown with no free use left, and again whenever time runs out mid-use. */
+              private void showLockDialog() {
+                  if (lockDialog != null && lockDialog.isShowing()) return;
+
+                  final EditText input = new EditText(this);
+                  input.setHint("Enter your code");
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  int pad = (int) (20 * getResources().getDisplayMetrics().density);
+                  box.setPadding(pad, pad, pad, pad);
+                  box.addView(input);
+
+                  lockDialog = new AlertDialog.Builder(this)
+                          .setTitle("Buy more usage")
+                          .setMessage(UsageGate.LOCKED_MESSAGE)
+                          .setView(box)
+                          .setCancelable(false)
+                          .setPositiveButton("Redeem code", null)
+                          .setNeutralButton("Contact on WhatsApp", (d, w) -> {
+                              try {
+                                  startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                                          "https://wa.me/" + UsageGate.WHATSAPP_NUMBER
+                                                  + "?text=" + Uri.encode("I want to buy more usage"))));
+                              } catch (Exception e) {
+                                  Toast.makeText(this, "WhatsApp is not installed", Toast.LENGTH_LONG).show();
+                              }
+                          })
+                          .show();
+
+                  // Replaces the default handler so a wrong code does not close the dialog.
+                  lockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                      String code = input.getText().toString();
+                      lockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                      UsageGate.redeemAsync(this, code, result -> {
+                          if (lockDialog == null) return;
+                          lockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                          switch (result) {
+                              case SUCCESS:
+                                  Toast.makeText(this, "Code accepted - 5 minutes added", Toast.LENGTH_LONG).show();
+                                  lockDialog.dismiss();
+                                  break;
+                              case ALREADY_USED:
+                                  Toast.makeText(this, "That code was already used on this phone", Toast.LENGTH_LONG).show();
+                                  break;
+                              case NETWORK_ERROR:
+                                  Toast.makeText(this, "Could not check the code - check your internet and try again", Toast.LENGTH_LONG).show();
+                                  break;
+                              default:
+                                  Toast.makeText(this, "That code is not valid", Toast.LENGTH_LONG).show();
+                          }
+                      });
+                  });
+              }
+
               private void setSpeed(int v) {
                   speed = v;
                   speedBar.setProgress(v);
@@ -1066,6 +1269,10 @@ jobs:
               }
 
               private void startAutomation() {
+                  if (!UsageGate.hasTimeLeft(this)) {
+                      showLockDialog();
+                      return;
+                  }
                   if (!canOverlay()) {
                       startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                               Uri.parse("package:" + getPackageName())));
@@ -1182,6 +1389,10 @@ jobs:
                   final TextView pauseBtn = panel.findViewById(R.id.ovPause);
 
                   panel.findViewById(R.id.ovStart).setOnClickListener(v -> {
+                      if (!UsageGate.hasTimeLeft(OverlayService.this)) {
+                          AutomationState.setStatus(UsageGate.LOCKED_MESSAGE);
+                          return;
+                      }
                       AutomationService svc = AutomationService.getInstance();
                       if (svc == null) {
                           AutomationState.setStatus("Accessibility off");
@@ -1417,6 +1628,11 @@ jobs:
 
               public void startLoop() {
                   if (looping) return;
+                  if (!UsageGate.hasTimeLeft(this)) {
+                      AutomationState.running = false;
+                      AutomationState.setStatus(UsageGate.LOCKED_MESSAGE);
+                      return;
+                  }
                   looping = true;
                   emptyTicks = 0;
                   clickedAt.clear();
@@ -1448,6 +1664,12 @@ jobs:
                       if (!looping) return;
                       long delay = 300;
                       try {
+                          if (!UsageGate.hasTimeLeft(AutomationService.this)) {
+                              AutomationState.running = false;
+                              AutomationState.setStatus(UsageGate.LOCKED_MESSAGE);
+                              stopLoop();
+                              return;
+                          }
                           if (!AutomationState.running) {
                               stopLoop();
                               return;
