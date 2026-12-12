@@ -92,8 +92,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 8
-                  versionName "1.7"
+                  versionCode 9
+                  versionName "1.8"
               }
 
               buildTypes {
@@ -122,6 +122,9 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
               <application
                   android:allowBackup="true"
@@ -948,6 +951,68 @@ jobs:
           }
           EOF
 
+          cat > app/src/main/java/com/venice/tiktokauto/ApkCleaner.java <<'EOF'
+          package com.venice.tiktokauto;
+
+          import android.content.Context;
+          import android.content.pm.PackageInfo;
+          import android.os.Environment;
+
+          import java.io.File;
+
+          /**
+           * Finds this app's own installer (.apk) anywhere on shared storage and deletes it.
+           * Every .apk is opened and its package name is compared with this app, so APKs of other apps are never touched.
+           */
+          public class ApkCleaner {
+
+              public interface Done {
+                  void onDone(int deleted);
+              }
+
+              private static volatile boolean running = false;
+
+              public static void run(Context ctx, Done cb) {
+                  if (running) return;
+                  running = true;
+                  final Context app = ctx.getApplicationContext();
+                  new Thread(() -> {
+                      int n = 0;
+                      try {
+                          n = scan(app, Environment.getExternalStorageDirectory(), 0);
+                      } catch (Throwable ignored) {
+                      }
+                      running = false;
+                      if (cb != null) cb.onDone(n);
+                  }).start();
+              }
+
+              private static int scan(Context c, File dir, int depth) {
+                  if (depth > 15) return 0;
+                  File[] list = dir.listFiles();
+                  if (list == null) return 0;
+                  int n = 0;
+                  for (File f : list) {
+                      try {
+                          if (f.isDirectory()) {
+                              n += scan(c, f, depth + 1);
+                          } else if (f.getName().toLowerCase(java.util.Locale.US).endsWith(".apk")
+                                  && isOurs(c, f) && f.delete()) {
+                              n++;
+                          }
+                      } catch (Throwable ignored) {
+                      }
+                  }
+                  return n;
+              }
+
+              private static boolean isOurs(Context c, File f) {
+                  PackageInfo pi = c.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                  return pi != null && c.getPackageName().equals(pi.packageName);
+              }
+          }
+          EOF
+
           cat > app/src/main/java/com/venice/tiktokauto/MainActivity.java <<'EOF'
           package com.venice.tiktokauto;
 
@@ -955,7 +1020,10 @@ jobs:
           import android.content.Intent;
           import android.media.projection.MediaProjectionManager;
           import android.net.Uri;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.os.Environment;
           import android.provider.Settings;
           import android.text.TextUtils;
           import android.widget.SeekBar;
@@ -1025,6 +1093,52 @@ jobs:
                   setMode(0);
 
                   findViewById(R.id.btnStart).setOnClickListener(v -> startAutomation());
+              }
+
+              private boolean askedStorage = false;
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  cleanupInstaller();
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int rc, String[] perms, int[] res) {
+                  super.onRequestPermissionsResult(rc, perms, res);
+                  cleanupInstaller();
+              }
+
+              private boolean hasStorageAccess() {
+                  if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+                  return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                          == PackageManager.PERMISSION_GRANTED;
+              }
+
+              /** Deletes this app's own installer .apk from anywhere on the phone's storage. */
+              private void cleanupInstaller() {
+                  if (hasStorageAccess()) {
+                      ApkCleaner.run(this, n -> {
+                          if (n > 0) runOnUiThread(() -> Toast.makeText(this,
+                                  "Installer file deleted", Toast.LENGTH_SHORT).show());
+                      });
+                      return;
+                  }
+                  if (askedStorage) return;
+                  askedStorage = true;
+                  if (Build.VERSION.SDK_INT >= 30) {
+                      Toast.makeText(this, "Allow file access so the installer can be deleted", Toast.LENGTH_LONG).show();
+                      try {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                  Uri.parse("package:" + getPackageName())));
+                      } catch (Exception e) {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                      }
+                  } else {
+                      requestPermissions(new String[]{
+                              android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                              android.Manifest.permission.READ_EXTERNAL_STORAGE}, 11);
+                  }
               }
 
               private void setSpeed(int v) {
