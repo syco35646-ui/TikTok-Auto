@@ -1033,6 +1033,7 @@ jobs:
           import android.os.Handler;
           import android.os.Looper;
           import android.util.Log;
+          import android.widget.Toast;
           import android.view.accessibility.AccessibilityEvent;
           import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -1165,6 +1166,7 @@ jobs:
                           AutomationState.paused = true;
                           return 400;
                       }
+                      if (emptyTicks == 2 || emptyTicks == 8) diagnose(root);
                       AutomationState.setStatus("Scrolling down to load more");
                       scrollDown(root);
                       return 1500;
@@ -1205,16 +1207,8 @@ jobs:
                   String desc = asString(node.getContentDescription());
                   String id = node.getViewIdResourceName() == null
                           ? "" : node.getViewIdResourceName().toLowerCase(Locale.US);
-                  String cls = node.getClassName() == null
-                          ? "" : node.getClassName().toString().toLowerCase(Locale.US);
 
-                  // Never touch tabs (Following / Followers / Suggested ...)
-                  if (cls.contains("tab")) return false;
-                  if (id.contains("tab")) return false;
-
-                  if (text != null && NOT_FOLLOW_LABELS.contains(text)) return false;
-                  if (text != null && FOLLOW_LABELS.contains(text)) return true;
-                  if (desc != null && FOLLOW_DESCRIPTIONS.contains(desc.toLowerCase(Locale.US))) return true;
+                  if (isFollowLabel(text) || isFollowLabel(desc)) return true;
 
                   if (id.contains("follow")
                           && !id.contains("following")
@@ -1224,11 +1218,49 @@ jobs:
                           && !id.contains("header")
                           && !id.contains("list")
                           && !id.contains("tab")) {
-                      if (text == null || !NOT_FOLLOW_LABELS.contains(text)) {
-                          return cls.contains("button") || cls.contains("textview") || node.isClickable();
-                      }
+                      return node.isClickable() || text != null;
                   }
                   return false;
+              }
+
+              private static final Set<String> FOLLOW_EXACT = new HashSet<>(Arrays.asList(
+                      "follow", "follow back", "followback", "follow user", "add friend",
+                      "seguir", "seguir de volta", "suivre", "folgen", "takip et", "ikuti", "segui",
+                      "फ़ॉलो करें", "फॉलो करें", "फॉलो", "فالو", "فالو کریں"));
+
+              private boolean isFollowLabel(String s) {
+                  if (s == null) return false;
+                  String t = s.toLowerCase(Locale.US).replace("+", "").trim();
+                  if (t.isEmpty() || t.length() > 20) return false;
+                  if (t.contains("following") || t.contains("follower") || t.contains("unfollow")
+                          || t.contains("requested") || t.equals("friends")) return false;
+                  return FOLLOW_EXACT.contains(t);
+              }
+
+              private void diagnose(AccessibilityNodeInfo root) {
+                  java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+                  collectLabels(root, seen, 0);
+                  StringBuilder sb = new StringBuilder();
+                  for (String x : seen) sb.append(x).append(" | ");
+                  Log.i(TAG, "No follow button found. Labels: " + sb);
+                  Toast.makeText(this, "No Follow button found. Seen: " + sb, Toast.LENGTH_LONG).show();
+              }
+
+              private void collectLabels(AccessibilityNodeInfo node, java.util.LinkedHashSet<String> out, int depth) {
+                  if (node == null || depth > 60 || out.size() >= 22) return;
+                  String t = asString(node.getText());
+                  String d = asString(node.getContentDescription());
+                  String id = node.getViewIdResourceName();
+                  boolean click = node.isClickable();
+                  if (t != null && !t.isEmpty() && (click || t.length() <= 14) && t.length() <= 24) out.add("t:" + t);
+                  if (d != null && !d.isEmpty() && d.length() <= 24) out.add("d:" + d);
+                  if (click && id != null) {
+                      int i = id.lastIndexOf('/');
+                      out.add("id:" + (i >= 0 ? id.substring(i + 1) : id));
+                  }
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      collectLabels(node.getChild(i), out, depth + 1);
+                  }
               }
 
               private String asString(CharSequence cs) {
