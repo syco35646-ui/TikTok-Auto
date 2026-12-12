@@ -975,7 +975,7 @@ jobs:
 
               /** Replace this with the "raw" link to your own code list. */
               public static final String CODES_URL =
-                      "https://gist.githubusercontent.com/REPLACE_WITH_YOUR_USERNAME/REPLACE_WITH_YOUR_GIST_ID/raw/codes.txt";
+                      "https://gist.githubusercontent.com/syco35646-ui/57953b416642c632efd72abe69f93ba6/raw/codes.txt";
 
               public static final long CODE_MINUTES = 5;
               public static final long CODE_BONUS_MS = CODE_MINUTES * 60 * 1000L;
