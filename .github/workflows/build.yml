@@ -92,8 +92,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 24
                   targetSdk 34
-                  versionCode 2
-                  versionName "1.1"
+                  versionCode 3
+                  versionName "1.2"
               }
 
               buildTypes {
@@ -609,7 +609,7 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_marginTop="10dp"
                           android:max="480"
-                          android:progress="120"
+                          android:progress="150"
                           android:progressTint="@color/purple"
                           android:thumbTint="@color/purple"
                           android:progressBackgroundTint="@color/track" />
@@ -726,7 +726,7 @@ jobs:
                       android:gravity="center"
                       android:paddingTop="20dp"
                       android:paddingBottom="20dp"
-                      android:text="▶   Start Automation"
+                      android:text="Show Overlay Menu"
                       android:textColor="#FFFFFF"
                       android:textSize="18sp"
                       android:textStyle="bold" />
@@ -736,7 +736,7 @@ jobs:
                       android:layout_height="wrap_content"
                       android:layout_marginTop="12dp"
                       android:gravity="center"
-                      android:text="TikTok Lite only"
+                      android:text="TikTok Lite only - open it yourself, then press Start on the overlay"
                       android:textColor="@color/ink_soft"
                       android:textSize="13sp" />
 
@@ -877,8 +877,11 @@ jobs:
                   AutomationState.paused = false;
                   AutomationState.setStatus("Idle");
                   ContextCompat.startForegroundService(this, new Intent(this, OverlayService.class));
-                  moveTaskToBack(true);
-                  Toast.makeText(this, "Open TikTok Lite followers list, then press Start", Toast.LENGTH_LONG).show();
+                  // Do NOT move the task to back: that would reveal whatever app was used before
+                  // (e.g. regular TikTok). The user opens TikTok Lite manually.
+                  Toast.makeText(this,
+                          "Overlay is ready. Open TikTok Lite yourself, go to the followers list, then press Start.",
+                          Toast.LENGTH_LONG).show();
               }
           }
           EOF
@@ -939,6 +942,8 @@ jobs:
 
                   wm.addView(panel, params);
 
+                  final TextView pauseBtn = panel.findViewById(R.id.ovPause);
+
                   panel.findViewById(R.id.ovStart).setOnClickListener(v -> {
                       AutomationService svc = AutomationService.getInstance();
                       if (svc == null) {
@@ -948,10 +953,11 @@ jobs:
                       AutomationState.running = true;
                       AutomationState.paused = false;
                       AutomationState.setStatus("Running");
+                      pauseBtn.setText("⏸ Pause");
                       svc.startLoop();
                   });
 
-                  panel.findViewById(R.id.ovPause).setOnClickListener(v -> {
+                  pauseBtn.setOnClickListener(v -> {
                       if (!AutomationState.running) return;
                       AutomationState.paused = !AutomationState.paused;
                       AutomationState.setStatus(AutomationState.paused ? "Paused" : "Running");
@@ -1044,11 +1050,13 @@ jobs:
               private static final String TAG = "TikTokAuto";
               private static AutomationService instance;
 
+              // NOTE: "+" removed on purpose, it matches the create/plus button in the bottom bar.
               private static final Set<String> FOLLOW_LABELS = new HashSet<>(Arrays.asList(
-                      "Follow", "Follow back", "Follow Back", "FOLLOW", "FOLLOW BACK", "+"));
+                      "Follow", "Follow back", "Follow Back", "FOLLOW", "FOLLOW BACK"));
 
               private static final Set<String> NOT_FOLLOW_LABELS = new HashSet<>(Arrays.asList(
-                      "Following", "Friends", "FOLLOWING", "FRIENDS", "Unfollow", "UNFOLLOW"));
+                      "Following", "Friends", "FOLLOWING", "FRIENDS", "Unfollow", "UNFOLLOW",
+                      "Requested", "REQUESTED"));
 
               private static final Set<String> FOLLOW_DESCRIPTIONS = new HashSet<>(Arrays.asList(
                       "follow", "follow back", "follow user", "add friend"));
@@ -1059,6 +1067,7 @@ jobs:
               private boolean looping = false;
               private int emptyTicks = 0;
               private int screenHeight = 2000;
+              private int screenWidth = 1080;
 
               public static AutomationService getInstance() {
                   return instance;
@@ -1069,6 +1078,7 @@ jobs:
                   super.onServiceConnected();
                   instance = this;
                   screenHeight = getResources().getDisplayMetrics().heightPixels;
+                  screenWidth = getResources().getDisplayMetrics().widthPixels;
               }
 
               @Override
@@ -1120,7 +1130,7 @@ jobs:
                           String pkg = root.getPackageName() == null
                                   ? "" : root.getPackageName().toString();
                           if (!isTargetApp(pkg)) {
-                              AutomationState.setStatus("Open TikTok Lite followers list");
+                              AutomationState.setStatus("Open TikTok Lite followers list (now: " + pkg + ")");
                               handler.postDelayed(this, 600);
                               return;
                           }
@@ -1132,13 +1142,18 @@ jobs:
                   }
               };
 
+              /** Only TikTok Lite is accepted. Regular TikTok is ignored. */
               private boolean isTargetApp(String pkg) {
-                  if (pkg == null) return false;
+                  if (pkg == null || pkg.isEmpty()) return false;
                   String p = pkg.toLowerCase(Locale.US);
-                  if (p.equals("com.zhiliaoapp.musically")) return false;
-                  return p.contains("tiktok.lite")
-                          || p.contains("musically.go")
-                          || p.contains("aweme.lite");
+                  if (p.equals(getPackageName())) return false;
+                  if (p.equals("com.zhiliaoapp.musically")) return false;   // regular TikTok
+                  if (p.equals("com.ss.android.ugc.trill")) return false;   // regular TikTok (Asia)
+
+                  boolean tiktokFamily = p.contains("tiktok") || p.contains("musically")
+                          || p.contains("aweme") || p.contains("trill") || p.contains("ugc");
+                  boolean lite = p.contains("lite") || p.endsWith(".go") || p.contains("musically.go");
+                  return tiktokFamily && lite;
               }
 
               private long stepFollow(AccessibilityNodeInfo root) {
@@ -1150,9 +1165,9 @@ jobs:
                           AutomationState.paused = true;
                           return 400;
                       }
-                      AutomationState.setStatus("Scrolling / loading");
-                      scrollForward(root);
-                      return 1200;
+                      AutomationState.setStatus("Scrolling down to load more");
+                      scrollDown(root);
+                      return 1500;
                   }
                   emptyTicks = 0;
                   AccessibilityNodeInfo target = targets.get(0);
@@ -1190,13 +1205,28 @@ jobs:
                   String desc = asString(node.getContentDescription());
                   String id = node.getViewIdResourceName() == null
                           ? "" : node.getViewIdResourceName().toLowerCase(Locale.US);
+                  String cls = node.getClassName() == null
+                          ? "" : node.getClassName().toString().toLowerCase(Locale.US);
+
+                  // Never touch tabs (Following / Followers / Suggested ...)
+                  if (cls.contains("tab")) return false;
+                  if (id.contains("tab")) return false;
 
                   if (text != null && NOT_FOLLOW_LABELS.contains(text)) return false;
                   if (text != null && FOLLOW_LABELS.contains(text)) return true;
                   if (desc != null && FOLLOW_DESCRIPTIONS.contains(desc.toLowerCase(Locale.US))) return true;
 
-                  if (id.contains("follow") && !id.contains("following") && !id.contains("follower")) {
-                      if (text == null || !NOT_FOLLOW_LABELS.contains(text)) return true;
+                  if (id.contains("follow")
+                          && !id.contains("following")
+                          && !id.contains("follower")
+                          && !id.contains("title")
+                          && !id.contains("count")
+                          && !id.contains("header")
+                          && !id.contains("list")
+                          && !id.contains("tab")) {
+                      if (text == null || !NOT_FOLLOW_LABELS.contains(text)) {
+                          return cls.contains("button") || cls.contains("textview") || node.isClickable();
+                      }
                   }
                   return false;
               }
@@ -1205,10 +1235,12 @@ jobs:
                   return cs == null ? null : cs.toString().trim();
               }
 
+              /** Ignore the top tab area and the bottom navigation bar. */
               private boolean onScreen(AccessibilityNodeInfo node) {
                   Rect r = new Rect();
                   node.getBoundsInScreen(r);
-                  return r.width() > 0 && r.height() > 0 && r.top >= 0 && r.top < screenHeight;
+                  if (r.width() <= 0 || r.height() <= 0) return false;
+                  return r.top > screenHeight * 0.14f && r.bottom < screenHeight * 0.95f;
               }
 
               private boolean alreadyAdded(List<AccessibilityNodeInfo> list, AccessibilityNodeInfo node) {
@@ -1239,10 +1271,19 @@ jobs:
                   clickedAt.entrySet().removeIf(e -> now - e.getValue() > 5000);
               }
 
+              /**
+               * Returns a small clickable ancestor (the real Follow button).
+               * A wide clickable ancestor is the whole row, which opens the profile, so it is ignored.
+               */
               private AccessibilityNodeInfo clickableAncestor(AccessibilityNodeInfo node) {
                   AccessibilityNodeInfo cur = node;
-                  for (int i = 0; i < 7 && cur != null; i++) {
-                      if (cur.isClickable()) return cur;
+                  for (int i = 0; i < 4 && cur != null; i++) {
+                      if (cur.isClickable()) {
+                          Rect r = new Rect();
+                          cur.getBoundsInScreen(r);
+                          if (r.width() < screenWidth * 0.6f) return cur;
+                          return null;
+                      }
                       cur = cur.getParent();
                   }
                   return null;
@@ -1250,32 +1291,62 @@ jobs:
 
               private void click(AccessibilityNodeInfo node) {
                   if (node == null) return;
-                  if (node.isClickable() && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
                   Rect r = new Rect();
                   node.getBoundsInScreen(r);
+                  if (node.isClickable() && r.width() < screenWidth * 0.6f
+                          && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                      return;
+                  }
                   if (r.width() > 0 && r.height() > 0) {
                       tap(r.centerX(), r.centerY());
                   }
               }
 
-              private void scrollForward(AccessibilityNodeInfo root) {
-                  AccessibilityNodeInfo scrollable = findScrollable(root, 0);
-                  if (scrollable != null
-                          && scrollable.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+              /**
+               * Scrolls the vertical list down so more accounts load.
+               * Only lists that support SCROLL_DOWN are used, so the horizontal tab pager
+               * (Following / Followers / Suggested) is never scrolled.
+               */
+              private void scrollDown(AccessibilityNodeInfo root) {
+                  List<AccessibilityNodeInfo> lists = new ArrayList<>();
+                  collectVerticalScrollables(root, lists, 0);
+
+                  AccessibilityNodeInfo best = null;
+                  long bestArea = 0;
+                  Rect bestRect = new Rect();
+                  for (AccessibilityNodeInfo n : lists) {
+                      Rect r = new Rect();
+                      n.getBoundsInScreen(r);
+                      long area = (long) r.width() * (long) r.height();
+                      if (area > bestArea) {
+                          bestArea = area;
+                          best = n;
+                          bestRect = r;
+                      }
+                  }
+
+                  if (best != null
+                          && best.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId())) {
                       return;
                   }
-                  int w = getResources().getDisplayMetrics().widthPixels;
-                  swipe(w / 2, (int) (screenHeight * 0.78f), w / 2, (int) (screenHeight * 0.30f));
+
+                  // Fallback: swipe up inside the list area (or the middle of the screen).
+                  int x = (best != null && bestRect.width() > 0) ? bestRect.centerX() : screenWidth / 2;
+                  int top = (best != null && bestRect.height() > 0) ? bestRect.top : (int) (screenHeight * 0.15f);
+                  int bottom = (best != null && bestRect.height() > 0) ? bestRect.bottom : (int) (screenHeight * 0.92f);
+                  int h = Math.max(1, bottom - top);
+                  swipe(x, top + (int) (h * 0.75f), x, top + (int) (h * 0.30f));
               }
 
-              private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo node, int depth) {
-                  if (node == null || depth > 30) return null;
-                  if (node.isScrollable()) return node;
-                  for (int i = 0; i < node.getChildCount(); i++) {
-                      AccessibilityNodeInfo r = findScrollable(node.getChild(i), depth + 1);
-                      if (r != null) return r;
+              private void collectVerticalScrollables(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
+                  if (node == null || depth > 40) return;
+                  if (node.isScrollable()
+                          && node.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)) {
+                      out.add(node);
                   }
-                  return null;
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      collectVerticalScrollables(node.getChild(i), out, depth + 1);
+                  }
               }
 
               private void tap(int x, int y) {
