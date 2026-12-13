@@ -63,8 +63,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 11
-                  versionName "3.1"
+                  versionCode 13
+                  versionName "3.3"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -200,7 +200,7 @@ jobs:
               public static volatile boolean running = false;
               public static volatile boolean paused = false;
               public static volatile int mode = 0;   // 0 = follow (TikTok Lite), 1 = unfollow (TikTok)
-              public static volatile int count = 0;  // confirmed actions this session
+              public static volatile int count = 0;  // button clicks this session
               public static volatile String status = "Ready";
               static volatile int ovL, ovT, ovR, ovB;
 
@@ -659,7 +659,7 @@ jobs:
                       title.setText(un ? "● Unfollow" : "● Follow");
                       title.setTextColor(color);
                       number.setText(String.valueOf(c));
-                      label.setText(un ? "unfollowed" : "followed");
+                      label.setText(un ? "unfollow clicks" : "follow clicks");
                       long s = activeMs / 1000;
                       long rate = activeMs > 3000 ? c * 60000L / activeMs : 0;
                       stats.setText(String.format(Locale.US, "%d/min   %02d:%02d", rate, s / 60, s % 60));
@@ -872,14 +872,12 @@ jobs:
 
               private static final class Target {
                   int l, t, r, b;
-                  long tappedAt;
-                  boolean done;
               }
 
               private final Handler handler = new Handler(Looper.getMainLooper());
               private List<Target> targets = new ArrayList<>();
               private boolean looping, pkgOk;
-              private int state, index, pass, misses, stuck, waits, scrollId;
+              private int state, index, stuck, waits, scrollId;
               private long deadline, pkgCheckedAt;
               private int beforeScroll, lastSig;
               private float pitch;
@@ -902,7 +900,7 @@ jobs:
                   if (!UsageGate.hasTimeLeft(this)) return;
                   looping = true;
                   state = SCAN;
-                  pass = misses = stuck = waits = 0;
+                  stuck = waits = 0;
                   pkgCheckedAt = 0;
                   AutomationState.status = "Running";
                   handler.post(tick);
@@ -943,10 +941,11 @@ jobs:
                           ? "" : root.getPackageName().toString().toLowerCase(Locale.US);
                   pkgOk = !p.equals(getPackageName()) && (p.contains("tiktok")
                           || p.contains("musically") || p.contains("aweme") || p.contains("trill")
-                          || p.contains("ugc"));
+                          || p.contains("ugc")
+                          || p.startsWith("com.zhiliaoapp") || p.startsWith("com.ss.android"));
                       if (!pkgOk) {
                       AutomationState.status = AutomationState.mode == 1
-                              ? "Open your Following list in TikTok" : "Open a followers list in TikTok";
+                              ? "Open your Following list (now: " + p + ")" : "Open a followers list (now: " + p + ")";
                   }
                   return pkgOk;
               }
@@ -973,7 +972,6 @@ jobs:
                       if (sig != lastSig && now < deadline) { lastSig = sig; return 90; }
                       stuck = sig == beforeScroll ? stuck + 1 : 0;
                       if (stuck == 0) waits = 0;
-                      pass = 0;
                       state = SCAN;
                       if (stuck >= 2) {
                           stuck = 0;
@@ -990,56 +988,27 @@ jobs:
                   }
                   if (state == SCAN) {
                       targets = findButtons(AutomationState.mode == 1 ? GREY : RED);
-                      if (targets.isEmpty() || pass >= 3) { scroll(); return 40; }
-                      pass++;
+                      if (targets.isEmpty()) { scroll(); return 40; }
                       index = 0;
                       state = TAP;
                       AutomationState.status = "Running";
                       return 10;
                   }
                   if (state == TAP) {
-                      confirm(400);
-                      if (index >= targets.size()) { state = VERIFY; return 450; }
+                                            if (index >= targets.size()) { state = VERIFY; return 300; }
                       Target t = targets.get(index++);
                       if (!AutomationState.overlayIntersects(t.l, t.t, t.r, t.b)) {
                           Path p = new Path();
                           p.moveTo((t.l + t.r) / 2f, (t.t + t.b) / 2f);
                           dispatchGesture(new GestureDescription.Builder().addStroke(
                                   new GestureDescription.StrokeDescription(p, 0, 30)).build(), null, null);
-                          t.tappedAt = now;
+                          AutomationState.count++;
                       }
                       return AutomationState.intervalMs();
                   }
-                  // VERIFY
-                  confirm(0);
-                  int ok = 0, tapped = 0;
-                  for (Target t : targets) {
-                      if (t.tappedAt > 0) tapped++;
-                      if (t.done) ok++;
-                  }
-                  misses = tapped > 0 && ok == 0 ? misses + 1 : 0;
-                  if (misses >= 3) {
-                      misses = pass = 0;
-                      state = SCAN;
-                      AutomationState.paused = true;
-                      AutomationState.status = "Taps not accepted. TikTok may be limiting you";
-                      return 300;
-                  }
-                  // Look at the same screen again: scroll only when nothing is left on it.
-                  state = SCAN;
+                  // Every visible button has been clicked once: next page.
+                  scroll();
                   return 40;
-              }
-
-              /** Counts a tap only after the button has really changed color. */
-              private void confirm(long minAge) {
-                  long now = System.currentTimeMillis();
-                  int expected = AutomationState.mode == 1 ? RED : GREY;
-                  for (Target t : targets) {
-                      if (!t.done && t.tappedAt > 0 && now - t.tappedAt >= minAge && share(t, expected) > 0.4f) {
-                          t.done = true;
-                          AutomationState.count++;
-                      }
-                  }
               }
 
               private static boolean matches(int c, int kind) {
@@ -1047,17 +1016,6 @@ jobs:
                   if (kind == RED) return r > 190 && g < 110 && b > 30 && b < 150 && r - g > 120;
                   int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
                   return (mn >= 226 && mx <= 247 && mx - mn <= 7) || (mn >= 36 && mx <= 78 && mx - mn <= 8);
-              }
-
-              private float share(Target t, int kind) {
-                  int hit = 0, all = 0;
-                  for (int y = t.t; y < Math.min(t.b, ScreenGrabber.h); y += 4) {
-                      for (int x = t.l; x < Math.min(t.r, ScreenGrabber.w); x += 4) {
-                          all++;
-                          if (matches(ScreenGrabber.pixel(x, y), kind)) hit++;
-                      }
-                  }
-                  return all == 0 ? 0 : (float) hit / all;
               }
 
               /** Button-shaped color blobs on the right side: red to follow, grey to unfollow. */
@@ -1138,7 +1096,6 @@ jobs:
                   beforeScroll = signature();
                   state = SCROLL;
                   deadline = System.currentTimeMillis() + 2500;
-                  final int id = ++scrollId;
                   int W = ScreenGrabber.w, H = ScreenGrabber.h;
                   int x = (int) (W * 0.6f);
                   for (float f : new float[]{0.6f, 0.45f, 0.95f}) {
@@ -1149,30 +1106,37 @@ jobs:
                   final float startY = H * 0.9f;
                   final float endY = Math.max(H * 0.05f,
                           startY - pageDistance() - ViewConfiguration.get(this).getScaledTouchSlop());
-                  Path move = new Path();
-                  move.moveTo(fx, startY);
-                  move.lineTo(fx, endY);
-                  final GestureDescription.StrokeDescription first =
-                          new GestureDescription.StrokeDescription(move, 0, 450, true);
-                  boolean sent = dispatchGesture(
-                          new GestureDescription.Builder().addStroke(first).build(),
-                          new GestureResultCallback() {
-                              @Override public void onCompleted(GestureDescription g) {
-                                  if (id != scrollId) return;
-                                  Path hold = new Path();
-                                  hold.moveTo(fx, endY);
-                                  hold.lineTo(fx, endY - 1);
-                                  dispatchGesture(new GestureDescription.Builder()
-                                                  .addStroke(first.continueStroke(hold, 0, 160, false)).build(),
-                                          new GestureResultCallback() {
-                                              @Override public void onCompleted(GestureDescription d) { scrollDone(id); }
-                                              @Override public void onCancelled(GestureDescription d) { scrollDone(id); }
-                                          }, null);
-                              }
-                              @Override public void onCancelled(GestureDescription g) { scrollDone(id); }
-                          }, null);
-                  if (!sent) scrollDone(id);
-              }
+                      scrollId++;
+                  slide(null, fx, startY, startY - endY, 0);
+                  }
+
+                  /** Share of the page covered by each step: gentle start, quick middle, soft landing. */
+                  private static final float[] EASE = {0.08f, 0.19f, 0.25f, 0.23f, 0.16f, 0.09f};
+
+                  /** One finger movement built from chained pieces, ending with a short hold so nothing flings. */
+                  private void slide(GestureDescription.StrokeDescription previous, final float x, final float y,
+                                     final float total, final int i) {
+                      final int id = scrollId;
+                      final boolean last = i == EASE.length;
+                      final float nextY = last ? y - 1 : y - total * EASE[i];
+                      Path path = new Path();
+                      path.moveTo(x, y);
+                      path.lineTo(x, nextY);
+                      long time = last ? 100 : 75;
+                      final GestureDescription.StrokeDescription stroke = previous == null
+                              ? new GestureDescription.StrokeDescription(path, 0, time, true)
+                              : previous.continueStroke(path, 0, time, !last);
+                      boolean sent = dispatchGesture(new GestureDescription.Builder().addStroke(stroke).build(),
+                              new GestureResultCallback() {
+                                  @Override public void onCompleted(GestureDescription g) {
+                                      if (id != scrollId) return;
+                                      if (last) scrollDone(id);
+                                      else slide(stroke, x, nextY, total, i + 1);
+                                  }
+                                  @Override public void onCancelled(GestureDescription g) { scrollDone(id); }
+                              }, null);
+                      if (!sent) scrollDone(id);
+                  }
 
               private void scrollDone(int id) {
                   if (id != scrollId || state != SCROLL) return;
