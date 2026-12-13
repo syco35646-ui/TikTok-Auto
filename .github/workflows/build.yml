@@ -19,10 +19,6 @@ jobs:
       - name: Android SDK packages
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
-          fi
-          echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null 2>&1 || true
 
@@ -33,81 +29,48 @@ jobs:
       - name: Generate project files
         run: |
           set -e
-
-          mkdir -p app/src/main/java/com/venice/tiktokauto
-          mkdir -p app/src/main/res/xml
-          mkdir -p app/src/main/res/values
-          mkdir -p app/src/main/res/layout
-          mkdir -p app/src/main/res/drawable
+          J=app/src/main/java/com/venice/tiktokauto
+          R=app/src/main/res
+          mkdir -p $J $R/xml $R/values $R/drawable
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
           }
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
+              repositories { google(); mavenCentral() }
           }
           rootProject.name = "TikTokAuto"
           include ':app'
           EOF
 
           cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.5.2' apply false
-          }
+          plugins { id 'com.android.application' version '8.5.2' apply false }
           EOF
 
           cat > gradle.properties <<'EOF'
           android.useAndroidX=true
           org.gradle.jvmargs=-Xmx2048m
-          android.nonTransitiveRClass=true
-          EOF
-
-          cat > .gitignore <<'EOF'
-          .gradle/
-          build/
-          local.properties
-          *.iml
-          .idea/
           EOF
 
           cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application'
-          }
-
+          plugins { id 'com.android.application' }
           android {
               namespace 'com.venice.tiktokauto'
               compileSdk 34
-
               defaultConfig {
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 9
-                  versionName "2.0"
+                  versionCode 10
+                  versionName "3.0"
               }
-
-              buildTypes {
-                  release {
-                      minifyEnabled false
-                  }
-              }
-
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
               }
           }
-
           dependencies {
               implementation 'androidx.appcompat:appcompat:1.6.1'
               implementation 'com.google.android.material:material:1.11.0'
@@ -117,777 +80,157 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.INTERNET" />
-
-              <application
-                  android:allowBackup="true"
-                  android:icon="@drawable/ic_launcher"
-                  android:label="@string/app_name"
-                  android:supportsRtl="true"
+              <application android:icon="@drawable/ic_launcher" android:label="TikTok Auto"
                   android:theme="@style/Theme.TikTokAuto">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true">
+                  <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-
-                  <service
-                      android:name=".OverlayService"
-                      android:exported="false"
+                  <service android:name=".OverlayService" android:exported="false"
                       android:foregroundServiceType="mediaProjection" />
-
-                  <service
-                      android:name=".AutomationService"
-                      android:exported="true"
+                  <service android:name=".AutomationService" android:exported="true"
                       android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
                       <intent-filter>
                           <action android:name="android.accessibilityservice.AccessibilityService" />
                       </intent-filter>
-                      <meta-data
-                          android:name="android.accessibilityservice"
+                      <meta-data android:name="android.accessibilityservice"
                           android:resource="@xml/accessibility_service_config" />
                   </service>
-
               </application>
           </manifest>
           EOF
 
-          cat > app/src/main/res/xml/accessibility_service_config.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
+          cat > $R/xml/accessibility_service_config.xml <<'EOF'
           <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeViewClicked"
+              android:accessibilityEventTypes="typeWindowStateChanged"
               android:accessibilityFeedbackType="feedbackGeneric"
-              android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagRetrieveInteractiveWindows|flagReportViewIds"
+              android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
               android:canPerformGestures="true"
               android:canRetrieveWindowContent="true"
-              android:description="@string/accessibility_desc"
-              android:notificationTimeout="50" />
+              android:description="@string/accessibility_desc" />
           EOF
 
-          cat > app/src/main/res/values/strings.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
+          cat > $R/values/values.xml <<'EOF'
           <resources>
-              <string name="app_name">TikTok Auto</string>
               <string name="accessibility_desc">Lets TikTok Auto tap Follow and Unfollow buttons in TikTok for you.</string>
-          </resources>
-          EOF
-
-          cat > app/src/main/res/values/colors.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="purple">#6D28D9</color>
-              <color name="purple_deep">#5B21B6</color>
-              <color name="bg">#F6F4FF</color>
-              <color name="card">#FFFFFF</color>
-              <color name="ink">#12101A</color>
-              <color name="ink_soft">#6B6879</color>
-              <color name="line">#E7E3F5</color>
-              <color name="track">#E5E1F2</color>
-          </resources>
-          EOF
-
-          cat > app/src/main/res/values/themes.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="Theme.TikTokAuto" parent="Theme.MaterialComponents.Light.NoActionBar">
-                  <item name="colorPrimary">@color/purple</item>
-                  <item name="colorPrimaryDark">@color/purple_deep</item>
-                  <item name="colorAccent">@color/purple</item>
-                  <item name="android:statusBarColor">@color/bg</item>
-                  <item name="android:windowLightStatusBar">true</item>
-                  <item name="android:navigationBarColor">@color/card</item>
+              <style name="Theme.TikTokAuto" parent="Theme.MaterialComponents.NoActionBar">
+                  <item name="colorPrimary">#FF3B5C</item>
+                  <item name="colorAccent">#FF3B5C</item>
+                  <item name="android:windowBackground">@android:color/black</item>
+                  <item name="android:statusBarColor">#0F1117</item>
+                  <item name="android:navigationBarColor">#0F1117</item>
               </style>
           </resources>
           EOF
 
-          cat > app/src/main/res/drawable/bg_card.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="@color/card" />
-              <corners android:radius="26dp" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/bg_card_selected.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F8F6FF" />
-              <corners android:radius="26dp" />
-              <stroke android:width="2dp" android:color="@color/purple" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/bg_chip.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F1EEF9" />
-              <corners android:radius="22dp" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/bg_chip_selected.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F3EFFF" />
-              <corners android:radius="22dp" />
-              <stroke android:width="2dp" android:color="@color/purple" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/bg_button.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="@color/purple" />
-              <corners android:radius="26dp" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/bg_badge.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F1ECFF" />
-              <corners android:radius="16dp" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/bg_logo.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#111015" />
-              <corners android:radius="18dp" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/bg_overlay.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F2FFFFFF" />
-              <corners android:radius="24dp" />
-              <stroke android:width="1dp" android:color="@color/line" />
-          </shape>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_note.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="24dp" android:height="24dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF"
-                  android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF'
+          cat > $R/drawable/ic_launcher.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp" android:height="108dp"
               android:viewportWidth="108" android:viewportHeight="108">
-              <path android:fillColor="#6D28D9" android:pathData="M0,0h108v108h-108z" />
-              <group android:scaleX="3" android:scaleY="3"
-                  android:translateX="18" android:translateY="18">
-                  <path android:fillColor="#FFFFFF"
-                      android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z" />
-              </group>
+              <path android:fillColor="#0F1117" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#FF3B5C" android:pathData="M60,22L32,60h18l-4,26l30,-40h-19z" />
           </vector>
           EOF
 
-          cat > app/src/main/res/drawable/ic_bolt.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="22dp" android:height="22dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#6D28D9"
-                  android:pathData="M11,21h-1l1,-7H7.5c-0.58,0 -0.57,-0.32 -0.38,-0.66l0.07,-0.12C8.48,10.94 10.42,7.54 13,3h1l-1,7h3.5c0.49,0 0.56,0.33 0.47,0.51l-0.07,0.15C12.96,17.55 11,21 11,21z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_access.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="26dp" android:height="26dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#6D28D9"
-                  android:pathData="M12,2c1.1,0 2,0.9 2,2s-0.9,2 -2,2 -2,-0.9 -2,-2 0.9,-2 2,-2zM21,9h-6v13h-2v-6h-2v6H9V9H3V7h18v2z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_follow.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="28dp" android:height="28dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#6D28D9"
-                  android:pathData="M15,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM6,10L6,7L4,7v3L1,10v2h3v3h2v-3h3v-2L6,10zM15,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_unfollow.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="28dp" android:height="28dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#6D28D9"
-                  android:pathData="M14,8c0,-2.21 -1.79,-4 -4,-4S6,5.79 6,8s1.79,4 4,4 4,-1.79 4,-4zM17,10v2h6v-2h-6zM2,18v2h16v-2c0,-2.66 -5.33,-4 -8,-4S2,15.34 2,18z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_home.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="26dp" android:height="26dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#6D28D9" android:pathData="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_crown.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="18dp" android:height="18dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#F59E0B"
-                  android:pathData="M3,6l4.5,4L12,4l4.5,6L21,6l-2,11H5zM5,19h14v2H5z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/drawable/ic_chevron.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="20dp" android:height="20dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#6D28D9"
-                  android:pathData="M9.3,6.7a1,1 0 0 1 1.4,0l4.6,4.6a1,1 0 0 1 0,1.4l-4.6,4.6a1,1 0 1 1 -1.4,-1.4L13.2,12 9.3,8.1a1,1 0 0 1 0,-1.4z" />
-          </vector>
-          EOF
-
-          cat > app/src/main/res/layout/overlay_menu.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="wrap_content"
-              android:layout_height="wrap_content"
-              android:background="@drawable/bg_overlay"
-              android:orientation="vertical"
-              android:padding="6dp">
-
-              <LinearLayout
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:gravity="center_vertical"
-                  android:orientation="horizontal">
-
-                  <TextView
-                      android:id="@+id/ovHandle"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:paddingStart="10dp"
-                      android:paddingEnd="10dp"
-                      android:text="⋮⋮"
-                      android:textColor="@color/ink_soft"
-                      android:textSize="15sp" />
-
-                  <TextView
-                      android:id="@+id/ovStart"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:background="@drawable/bg_button"
-                      android:paddingStart="14dp"
-                      android:paddingEnd="14dp"
-                      android:paddingTop="9dp"
-                      android:paddingBottom="9dp"
-                      android:text="▶ Start"
-                      android:textColor="#FFFFFF"
-                      android:textSize="13sp"
-                      android:textStyle="bold" />
-
-                  <TextView
-                      android:id="@+id/ovPause"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginStart="6dp"
-                      android:background="@drawable/bg_chip"
-                      android:paddingStart="14dp"
-                      android:paddingEnd="14dp"
-                      android:paddingTop="9dp"
-                      android:paddingBottom="9dp"
-                      android:text="⏸ Pause"
-                      android:textColor="@color/ink"
-                      android:textSize="13sp"
-                      android:textStyle="bold" />
-
-                  <TextView
-                      android:id="@+id/ovStop"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginStart="6dp"
-                      android:background="@drawable/bg_chip"
-                      android:paddingStart="14dp"
-                      android:paddingEnd="14dp"
-                      android:paddingTop="9dp"
-                      android:paddingBottom="9dp"
-                      android:text="✕ Stop"
-                      android:textColor="@color/ink"
-                      android:textSize="13sp"
-                      android:textStyle="bold" />
-              </LinearLayout>
-
-              <TextView
-                  android:id="@+id/ovStatus"
-                  android:layout_width="280dp"
-                  android:layout_height="wrap_content"
-                  android:ellipsize="end"
-                  android:gravity="center"
-                  android:maxLines="1"
-                  android:paddingTop="4dp"
-                  android:text="Idle"
-                  android:textColor="@color/ink_soft"
-                  android:textSize="11sp" />
-          </LinearLayout>
-          EOF
-
-          cat > app/src/main/res/layout/activity_main.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:background="@color/bg"
-              android:fillViewport="true">
-
-              <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:orientation="vertical"
-                  android:padding="18dp">
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:gravity="center_vertical"
-                      android:orientation="horizontal"
-                      android:paddingTop="8dp"
-                      android:paddingBottom="18dp">
-
-                      <FrameLayout
-                          android:layout_width="52dp"
-                          android:layout_height="52dp"
-                          android:background="@drawable/bg_logo">
-
-                          <ImageView
-                              android:layout_width="26dp"
-                              android:layout_height="26dp"
-                              android:layout_gravity="center"
-                              android:src="@drawable/ic_note"
-                              android:contentDescription="@string/app_name" />
-                      </FrameLayout>
-
-                      <TextView
-                          android:layout_width="0dp"
-                          android:layout_height="wrap_content"
-                          android:layout_weight="1"
-                          android:layout_marginStart="12dp"
-                          android:text="TikTok "
-                          android:textColor="@color/ink"
-                          android:textSize="24sp"
-                          android:textStyle="bold" />
-
-                      <LinearLayout
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:background="@drawable/bg_badge"
-                          android:gravity="center_vertical"
-                          android:orientation="horizontal"
-                          android:paddingStart="12dp"
-                          android:paddingEnd="14dp"
-                          android:paddingTop="8dp"
-                          android:paddingBottom="8dp">
-
-                          <ImageView
-                              android:layout_width="16dp"
-                              android:layout_height="16dp"
-                              android:src="@drawable/ic_crown"
-                              android:contentDescription="Pro" />
-
-                          <TextView
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_marginStart="6dp"
-                              android:text="Lite"
-                              android:textColor="@color/purple"
-                              android:textSize="14sp"
-                              android:textStyle="bold" />
-                      </LinearLayout>
-                  </LinearLayout>
-
-                  <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginBottom="16dp"
-                      android:text="TikTok Auto"
-                      android:textColor="@color/purple"
-                      android:textSize="26sp"
-                      android:textStyle="bold" />
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:background="@drawable/bg_card"
-                      android:gravity="center_vertical"
-                      android:orientation="horizontal"
-                      android:padding="16dp">
-
-                      <FrameLayout
-                          android:layout_width="56dp"
-                          android:layout_height="56dp"
-                          android:background="@drawable/bg_badge">
-
-                          <ImageView
-                              android:layout_width="28dp"
-                              android:layout_height="28dp"
-                              android:layout_gravity="center"
-                              android:src="@drawable/ic_access"
-                              android:contentDescription="Accessibility" />
-                      </FrameLayout>
-
-                      <LinearLayout
-                          android:layout_width="0dp"
-                          android:layout_height="wrap_content"
-                          android:layout_weight="1"
-                          android:layout_marginStart="14dp"
-                          android:orientation="vertical">
-
-                          <TextView
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:text="Allow Accessibility"
-                              android:textColor="@color/ink"
-                              android:textSize="17sp"
-                              android:textStyle="bold" />
-
-                          <TextView
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_marginTop="4dp"
-                              android:text="Turn on accessibility access so TikTok Auto can work properly."
-                              android:textColor="@color/ink_soft"
-                              android:textSize="13sp" />
-                      </LinearLayout>
-
-                      <TextView
-                          android:id="@+id/btnAccess"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:layout_marginStart="10dp"
-                          android:background="@drawable/bg_button"
-                          android:paddingStart="18dp"
-                          android:paddingEnd="18dp"
-                          android:paddingTop="12dp"
-                          android:paddingBottom="12dp"
-                          android:text="Allow"
-                          android:textColor="#FFFFFF"
-                          android:textSize="14sp"
-                          android:textStyle="bold" />
-                  </LinearLayout>
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="14dp"
-                      android:background="@drawable/bg_card"
-                      android:orientation="vertical"
-                      android:padding="16dp">
-
-                      <LinearLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:gravity="center_vertical"
-                          android:orientation="horizontal">
-
-                          <ImageView
-                              android:layout_width="22dp"
-                              android:layout_height="22dp"
-                              android:src="@drawable/ic_bolt"
-                              android:contentDescription="Speed" />
-
-                          <TextView
-                              android:layout_width="0dp"
-                              android:layout_height="wrap_content"
-                              android:layout_weight="1"
-                              android:layout_marginStart="10dp"
-                              android:text="Speed"
-                              android:textColor="@color/ink"
-                              android:textSize="18sp"
-                              android:textStyle="bold" />
-
-                          <TextView
-                              android:id="@+id/speedValue"
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:text="400 / min"
-                              android:textColor="@color/purple"
-                              android:textSize="17sp"
-                              android:textStyle="bold" />
-                      </LinearLayout>
-
-                      <SeekBar
-                          android:id="@+id/speedBar"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="10dp"
-                          android:max="1200"
-                          android:progress="400"
-                          android:progressTint="@color/purple"
-                          android:thumbTint="@color/purple"
-                          android:progressBackgroundTint="@color/track" />
-
-                      <LinearLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="8dp"
-                          android:orientation="horizontal">
-
-                          <TextView
-                              android:id="@+id/chipSlow"
-                              android:layout_width="0dp"
-                              android:layout_height="wrap_content"
-                              android:layout_weight="1"
-                              android:background="@drawable/bg_chip"
-                              android:gravity="center"
-                              android:paddingTop="12dp"
-                              android:paddingBottom="12dp"
-                              android:text="Slow"
-                              android:textColor="@color/ink_soft"
-                              android:textSize="14sp" />
-
-                          <TextView
-                              android:id="@+id/chipNormal"
-                              android:layout_width="0dp"
-                              android:layout_height="wrap_content"
-                              android:layout_weight="1"
-                              android:layout_marginStart="8dp"
-                              android:background="@drawable/bg_chip_selected"
-                              android:gravity="center"
-                              android:paddingTop="12dp"
-                              android:paddingBottom="12dp"
-                              android:text="Normal"
-                              android:textColor="@color/purple"
-                              android:textSize="14sp"
-                              android:textStyle="bold" />
-
-                          <TextView
-                              android:id="@+id/chipFast"
-                              android:layout_width="0dp"
-                              android:layout_height="wrap_content"
-                              android:layout_weight="1"
-                              android:layout_marginStart="8dp"
-                              android:background="@drawable/bg_chip"
-                              android:gravity="center"
-                              android:paddingTop="12dp"
-                              android:paddingBottom="12dp"
-                              android:text="Fast"
-                              android:textColor="@color/ink_soft"
-                              android:textSize="14sp" />
-                      </LinearLayout>
-                  </LinearLayout>
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="14dp"
-                      android:id="@+id/cardFollow"
-                      android:background="@drawable/bg_card_selected"
-                      android:orientation="vertical"
-                      android:padding="16dp">
-
-                      <FrameLayout
-                          android:layout_width="48dp"
-                          android:layout_height="48dp"
-                          android:background="@drawable/bg_badge">
-
-                          <ImageView
-                              android:layout_width="26dp"
-                              android:layout_height="26dp"
-                              android:layout_gravity="center"
-                              android:src="@drawable/ic_follow"
-                              android:contentDescription="Follow" />
-                      </FrameLayout>
-
-                      <LinearLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="12dp"
-                          android:gravity="center_vertical"
-                          android:orientation="horizontal">
-
-                          <TextView
-                              android:layout_width="0dp"
-                              android:layout_height="wrap_content"
-                              android:layout_weight="1"
-                              android:text="Follow"
-                              android:textColor="@color/ink"
-                              android:textSize="19sp"
-                              android:textStyle="bold" />
-
-                          <ImageView
-                              android:layout_width="20dp"
-                              android:layout_height="20dp"
-                              android:src="@drawable/ic_chevron"
-                              android:contentDescription="Open" />
-                      </LinearLayout>
-
-                      <TextView
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="6dp"
-                          android:text="Follow accounts automatically in TikTok Lite"
-                          android:textColor="@color/ink_soft"
-                          android:textSize="13sp" />
-                  </LinearLayout>
-
-                  <LinearLayout
-                      android:id="@+id/cardUnfollow"
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="14dp"
-                      android:background="@drawable/bg_card"
-                      android:orientation="vertical"
-                      android:padding="16dp">
-
-                      <FrameLayout
-                          android:layout_width="48dp"
-                          android:layout_height="48dp"
-                          android:background="@drawable/bg_badge">
-
-                          <ImageView
-                              android:layout_width="26dp"
-                              android:layout_height="26dp"
-                              android:layout_gravity="center"
-                              android:src="@drawable/ic_unfollow"
-                              android:contentDescription="Unfollow" />
-                      </FrameLayout>
-
-                      <TextView
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="12dp"
-                          android:text="Unfollow"
-                          android:textColor="@color/ink"
-                          android:textSize="19sp"
-                          android:textStyle="bold" />
-
-                      <TextView
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="6dp"
-                          android:text="Unfollow accounts automatically in the regular TikTok app (open your Following list)"
-                          android:textColor="@color/ink_soft"
-                          android:textSize="13sp" />
-                  </LinearLayout>
-
-                  <TextView
-                      android:id="@+id/btnStart"
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="20dp"
-                      android:background="@drawable/bg_button"
-                      android:gravity="center"
-                      android:paddingTop="20dp"
-                      android:paddingBottom="20dp"
-                      android:text="Show Overlay Menu"
-                      android:textColor="#FFFFFF"
-                      android:textSize="18sp"
-                      android:textStyle="bold" />
-
-                  <TextView
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="12dp"
-                      android:gravity="center"
-                      android:text="Open TikTok yourself, go to the list, then press Start on the overlay"
-                      android:textColor="@color/ink_soft"
-                      android:textSize="13sp" />
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="20dp"
-                      android:gravity="center"
-                      android:orientation="vertical"
-                      android:paddingBottom="16dp">
-
-                      <ImageView
-                          android:layout_width="26dp"
-                          android:layout_height="26dp"
-                          android:src="@drawable/ic_home"
-                          android:contentDescription="Home" />
-
-                      <TextView
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="4dp"
-                          android:text="Home"
-                          android:textColor="@color/purple"
-                          android:textSize="13sp"
-                          android:textStyle="bold" />
-                  </LinearLayout>
-              </LinearLayout>
-          </ScrollView>
-          EOF
-
-          cat > app/src/main/java/com/venice/tiktokauto/AutomationState.java <<'EOF'
+          cat > $J/Ui.java <<'EOF'
           package com.venice.tiktokauto;
 
-          public class AutomationState {
+          import android.content.Context;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.Gravity;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
 
-              public static volatile int speedPerMinute = 150;
-              public static volatile boolean running = false;
-              public static volatile boolean paused = false;
-              public static volatile int mode = 0;   // 0 = follow (TikTok Lite), 1 = unfollow (TikTok)
+          final class Ui {
+              static final int BG = 0xFF0F1117, CARD = 0xFF1A1E29, CHIP = 0xFF262B39,
+                      TEXT = 0xFFF5F6F8, SOFT = 0xFF9BA2B3, RED = 0xFFFF3B5C, CYAN = 0xFF22CFC8;
 
-              private static volatile String status = "Idle";
-
-              public static void setStatus(String s) {
-                  status = s;
+              static int dp(Context c, int v) {
+                  return Math.round(v * c.getResources().getDisplayMetrics().density);
               }
 
-              public static String getStatus() {
-                  return status;
+              static GradientDrawable bg(Context c, int color, int radius, int stroke) {
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(color);
+                  d.setCornerRadius(dp(c, radius));
+                  if (stroke != 0) d.setStroke(dp(c, 2), stroke);
+                  return d;
               }
 
-              private static volatile int ovL = 0, ovT = 0, ovR = 0, ovB = 0;
-
-              public static void setOverlayRect(int l, int t, int r, int b) {
-                  ovL = l; ovT = t; ovR = r; ovB = b;
+              static TextView text(Context c, String s, int sp, int color, boolean bold) {
+                  TextView t = new TextView(c);
+                  t.setText(s);
+                  t.setTextSize(sp);
+                  t.setTextColor(color);
+                  if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+                  return t;
               }
 
-              /** True when the given area touches the floating menu (so we never tap through it). */
-              public static boolean overlayIntersects(int l, int t, int r, int b) {
-                  return ovR > ovL && ovB > ovT && l < ovR && r > ovL && t < ovB && b > ovT;
+              static TextView button(Context c, String s, int color) {
+                  TextView t = text(c, s, 14, TEXT, true);
+                  t.setGravity(Gravity.CENTER);
+                  t.setPadding(dp(c, 8), dp(c, 12), dp(c, 8), dp(c, 12));
+                  t.setBackground(bg(c, color, 14, 0));
+                  return t;
               }
 
-              public static int intervalMs() {
-                  int s = Math.max(30, speedPerMinute);
-                  return Math.max(30, 60000 / s);
+              /** Layout params: width (-1 full, 0 weighted), top margin, left margin. */
+              static LinearLayout.LayoutParams lp(Context c, int width, int top, int left) {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width, -2, width == 0 ? 1 : 0);
+                  p.topMargin = dp(c, top);
+                  p.leftMargin = dp(c, left);
+                  return p;
               }
           }
           EOF
 
-          cat > app/src/main/java/com/venice/tiktokauto/ScreenGrabber.java <<'EOF'
+          cat > $J/AutomationState.java <<'EOF'
           package com.venice.tiktokauto;
 
-          import android.graphics.Bitmap;
+          public class AutomationState {
+              public static volatile int speedPerMinute = 400;
+              public static volatile boolean running = false;
+              public static volatile boolean paused = false;
+              public static volatile int mode = 0;   // 0 = follow (TikTok Lite), 1 = unfollow (TikTok)
+              public static volatile int count = 0;  // confirmed actions this session
+              public static volatile String status = "Ready";
+              static volatile int ovL, ovT, ovR, ovB;
+
+              public static boolean overlayIntersects(int l, int t, int r, int b) {
+                  return ovR > ovL && l < ovR && r > ovL && t < ovB && b > ovT;
+              }
+
+              public static int intervalMs() {
+                  return Math.max(70, 60000 / Math.max(30, speedPerMinute));
+              }
+          }
+          EOF
+
+          cat > $J/ScreenGrabber.java <<'EOF'
+          package com.venice.tiktokauto;
+
           import android.media.Image;
           import android.media.ImageReader;
           import android.os.Handler;
-
           import java.nio.ByteBuffer;
 
           public class ScreenGrabber {
-
               private static ImageReader reader;
               private static Image held;
-              private static Bitmap last;
+              private static boolean dirty;
+              private static byte[] data;
+              private static int row, step;
+              static int w, h;
 
-              public static void start(ImageReader r, Handler handler) {
+              static void start(ImageReader r, Handler handler) {
                   clear();
                   reader = r;
                   r.setOnImageAvailableListener(rd -> {
@@ -896,67 +239,59 @@ jobs:
                           if (img != null) {
                               if (held != null) held.close();
                               held = img;
+                              dirty = true;
                           }
-                      } catch (Exception ignored) {
-                      }
+                      } catch (Exception ignored) {}
                   }, handler);
               }
 
-              public static boolean ready() {
-                  return reader != null;
-              }
+              static boolean ready() { return reader != null; }
 
-              /** Returns the newest screen frame as a Bitmap, or null if none arrived yet. */
-              public static Bitmap grab() {
-                  Image img = held;
-                  if (img == null) return null;
+              /** Copies the newest frame into a reused buffer. False until a frame has arrived. */
+              static boolean grab() {
+                  if (held == null) return false;
+                  if (!dirty) return true;
                   try {
-                      Image.Plane plane = img.getPlanes()[0];
-                      ByteBuffer buf = plane.getBuffer();
-                      buf.rewind();
-                      int pixelStride = plane.getPixelStride();
-                      int rowStride = plane.getRowStride();
-                      int iw = img.getWidth();
-                      int ih = img.getHeight();
-                      int fullW = rowStride / pixelStride;
-
-                      Bitmap full = Bitmap.createBitmap(fullW, ih, Bitmap.Config.ARGB_8888);
-                      full.copyPixelsFromBuffer(buf);
-                      Bitmap out = full;
-                      if (fullW != iw) {
-                          out = Bitmap.createBitmap(full, 0, 0, iw, ih);
-                          full.recycle();
-                      }
-                      if (last != null) last.recycle();
-                      last = out;
-                      return out;
+                      Image.Plane p = held.getPlanes()[0];
+                      ByteBuffer b = p.getBuffer();
+                      b.rewind();
+                      int n = b.remaining();
+                      if (data == null || data.length != n) data = new byte[n];
+                      b.get(data);
+                      row = p.getRowStride();
+                      step = p.getPixelStride();
+                      w = held.getWidth();
+                      h = held.getHeight();
+                      dirty = false;
+                      return true;
                   } catch (Exception e) {
-                      return null;
+                      return false;
                   }
               }
 
-              public static void clear() {
+              static int pixel(int x, int y) {
+                  int i = y * row + x * step;
+                  return ((data[i] & 255) << 16) | ((data[i + 1] & 255) << 8) | (data[i + 2] & 255);
+              }
+
+              static void clear() {
                   if (held != null) {
                       try { held.close(); } catch (Exception ignored) {}
                       held = null;
                   }
                   reader = null;
-                  if (last != null) {
-                      last.recycle();
-                      last = null;
-                  }
+                  data = null;
               }
           }
           EOF
 
-          cat > app/src/main/java/com/venice/tiktokauto/UsageGate.java <<'EOF'
+          cat > $J/UsageGate.java <<'EOF'
           package com.venice.tiktokauto;
 
           import android.content.Context;
           import android.content.SharedPreferences;
           import android.os.Handler;
           import android.os.Looper;
-
           import java.io.BufferedReader;
           import java.io.InputStreamReader;
           import java.net.HttpURLConnection;
@@ -966,32 +301,21 @@ jobs:
           import java.util.Locale;
           import java.util.Set;
 
-          /**
-           * Paid-usage gate. A code is checked against a small text file hosted online (one code per
-           * line, e.g. a GitHub Gist "raw" link). Replace CODES_URL below with your own file's link
-           * before building the app - see the setup steps you were given alongside this file.
-           */
           public class UsageGate {
-
-              /** Replace this with the "raw" link to your own code list. */
               public static final String CODES_URL =
                       "https://gist.githubusercontent.com/syco35646-ui/57953b416642c632efd72abe69f93ba6/raw/5a2f1f4b6828a028a53c0c903418aad26b5d00e7/codes.txt";
-
               public static final long CODE_DAYS = 7;
               public static final long CODE_BONUS_MS = CODE_DAYS * 24 * 60 * 60 * 1000L;
               public static final String WHATSAPP_NUMBER = "923239638632";
               public static final String LOCKED_MESSAGE =
                       "Chat on WhatsApp +923239638632 to buy another code and add 1 more week of usage";
-
               private static final String PREFS = "usage_gate";
               private static final String KEY_EXPIRES = "expires_at";
               private static final String KEY_USED = "used_codes";
 
               public enum Result { SUCCESS, ALREADY_USED, INVALID, NETWORK_ERROR }
 
-              public interface Callback {
-                  void onResult(Result r);
-              }
+              public interface Callback { void onResult(Result r); }
 
               private static SharedPreferences prefs(Context c) {
                   return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -1005,33 +329,27 @@ jobs:
                   return Math.max(0, prefs(c).getLong(KEY_EXPIRES, 0) - System.currentTimeMillis());
               }
 
-              /** Checks a typed code against the remote list, off the main thread, and reports back on it. */
               public static void redeemAsync(Context ctx, String rawCode, Callback cb) {
-                  final Context app = ctx.getApplicationContext();
                   final String code = rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.US);
                   final Handler main = new Handler(Looper.getMainLooper());
-
                   if (code.isEmpty()) {
                       cb.onResult(Result.INVALID);
                       return;
                   }
-
-                  final SharedPreferences p = prefs(app);
+                  final SharedPreferences p = prefs(ctx);
                   final Set<String> used = new HashSet<>(p.getStringSet(KEY_USED, new HashSet<>()));
                   if (used.contains(code)) {
                       cb.onResult(Result.ALREADY_USED);
                       return;
                   }
-
                   new Thread(() -> {
                       Result result;
                       try {
-                          boolean found = fetchCodes().contains(code);
-                          if (found) {
+                          if (fetchCodes().contains(code)) {
                               used.add(code);
-                              long newExpiry = Math.max(System.currentTimeMillis(), p.getLong(KEY_EXPIRES, 0))
+                              long expiry = Math.max(System.currentTimeMillis(), p.getLong(KEY_EXPIRES, 0))
                                       + CODE_BONUS_MS;
-                              p.edit().putStringSet(KEY_USED, used).putLong(KEY_EXPIRES, newExpiry).apply();
+                              p.edit().putStringSet(KEY_USED, used).putLong(KEY_EXPIRES, expiry).apply();
                               result = Result.SUCCESS;
                           } else {
                               result = Result.INVALID;
@@ -1046,8 +364,7 @@ jobs:
 
               private static Set<String> fetchCodes() throws Exception {
                   Set<String> out = new HashSet<>();
-                  URL url = new URL(CODES_URL);
-                  HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                  HttpURLConnection conn = (HttpURLConnection) new URL(CODES_URL).openConnection();
                   conn.setConnectTimeout(8000);
                   conn.setReadTimeout(8000);
                   conn.setRequestProperty("Cache-Control", "no-cache");
@@ -1066,7 +383,7 @@ jobs:
           }
           EOF
 
-          cat > app/src/main/java/com/venice/tiktokauto/MainActivity.java <<'EOF'
+          cat > $J/MainActivity.java <<'EOF'
           package com.venice.tiktokauto;
 
           import android.app.AlertDialog;
@@ -1075,118 +392,158 @@ jobs:
           import android.media.projection.MediaProjectionManager;
           import android.net.Uri;
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.provider.Settings;
-          import android.text.TextUtils;
           import android.widget.EditText;
+          import android.widget.FrameLayout;
           import android.widget.LinearLayout;
+          import android.widget.ScrollView;
           import android.widget.SeekBar;
           import android.widget.TextView;
           import android.widget.Toast;
-
           import androidx.activity.result.ActivityResultLauncher;
           import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.content.ContextCompat;
 
           public class MainActivity extends AppCompatActivity {
-
-              private TextView speedValue;
+              private TextView speedValue, follow, unfollow, timeLeft;
               private SeekBar speedBar;
-              private int speed = 400;
-              private int mode = 0;
               private AlertDialog lockDialog;
-              private final android.os.Handler gateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-              private Runnable gateTick;
+              private final Handler gate = new Handler(Looper.getMainLooper());
 
-              private final ActivityResultLauncher<Intent> captureLauncher =
-                      registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                          if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                              Intent svc = new Intent(this, OverlayService.class);
-                              svc.putExtra("resultCode", result.getResultCode());
-                              svc.putExtra("data", result.getData());
-                              ContextCompat.startForegroundService(this, svc);
-                              Toast.makeText(this,
-                                      AutomationState.mode == 1
-                                              ? "Overlay is ready. Open the regular TikTok app, go to your Following list, then press Start."
-                                              : "Overlay is ready. Open TikTok Lite yourself, go to the followers list, then press Start.",
-                                      Toast.LENGTH_LONG).show();
+              private final ActivityResultLauncher<Intent> capture =
+                      registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), res -> {
+                          if (res.getResultCode() == RESULT_OK && res.getData() != null) {
+                              Intent s = new Intent(this, OverlayService.class);
+                              s.putExtra("resultCode", res.getResultCode());
+                              s.putExtra("data", res.getData());
+                              ContextCompat.startForegroundService(this, s);
+                              toast("Open your TikTok list, then press Start");
                           } else {
-                              Toast.makeText(this,
-                                      "Screen capture permission is needed to find the Follow buttons",
-                                      Toast.LENGTH_LONG).show();
+                              toast("Screen capture permission is needed");
                           }
                       });
+
+              private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+              private void add(LinearLayout box, android.view.View v, int top) {
+                  box.addView(v, Ui.lp(this, -1, top, 0));
+              }
 
               @Override
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
-                  setContentView(R.layout.activity_main);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  int pad = Ui.dp(this, 20);
+                  root.setPadding(pad, pad, pad, pad);
 
-                  speedValue = findViewById(R.id.speedValue);
-                  speedBar = findViewById(R.id.speedBar);
+                  add(root, Ui.text(this, "TikTok Auto", 30, Ui.TEXT, true), 8);
+                  timeLeft = Ui.text(this, "", 13, Ui.SOFT, false);
+                  add(root, timeLeft, 4);
 
-                  findViewById(R.id.btnAccess).setOnClickListener(v -> {
-                      startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                      Toast.makeText(this, "Find TikTok Auto and turn it on", Toast.LENGTH_LONG).show();
-                  });
+                  TextView access = Ui.button(this, "Turn on accessibility", Ui.CHIP);
+                  add(root, access, 20);
+                  access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
+                  follow = card("Follow\nTikTok Lite: open a followers list");
+                  unfollow = card("Unfollow\nTikTok: open your Following list");
+                  add(root, follow, 14);
+                  add(root, unfollow, 10);
+
+                  speedValue = Ui.text(this, "", 18, Ui.TEXT, true);
+                  add(root, speedValue, 22);
+                  speedBar = new SeekBar(this);
+                  speedBar.setMax(1200);
+                  add(root, speedBar, 8);
                   speedBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                      @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                          speed = Math.max(30, p);
-                          speedValue.setText(speed + " / min");
-                          if (fromUser) highlight(-1);
+                      @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
+                          AutomationState.speedPerMinute = Math.max(30, p);
+                          speedValue.setText("Speed: " + AutomationState.speedPerMinute + " / min");
                       }
-                      @Override public void onStartTrackingTouch(SeekBar sb) {}
-                      @Override public void onStopTrackingTouch(SeekBar sb) {}
+                      @Override public void onStartTrackingTouch(SeekBar s) {}
+                      @Override public void onStopTrackingTouch(SeekBar s) {}
                   });
 
-                  findViewById(R.id.chipSlow).setOnClickListener(v -> setSpeed(150));
-                  findViewById(R.id.chipNormal).setOnClickListener(v -> setSpeed(400));
-                  findViewById(R.id.chipFast).setOnClickListener(v -> setSpeed(900));
+                  LinearLayout chips = new LinearLayout(this);
+                  String[] names = {"Slow", "Normal", "Fast"};
+                  int[] speeds = {150, 400, 900};
+                  for (int i = 0; i < 3; i++) {
+                      final int sp = speeds[i];
+                      TextView chip = Ui.button(this, names[i], Ui.CARD);
+                      chip.setOnClickListener(v -> speedBar.setProgress(sp));
+                      chips.addView(chip, Ui.lp(this, 0, 0, i == 0 ? 0 : 8));
+                  }
+                  add(root, chips, 8);
 
-                  findViewById(R.id.cardFollow).setOnClickListener(v -> setMode(0));
-                  findViewById(R.id.cardUnfollow).setOnClickListener(v -> setMode(1));
-                  setMode(0);
+                  TextView start = Ui.button(this, "Show overlay menu", Ui.RED);
+                  start.setTextSize(17);
+                  add(root, start, 28);
+                  start.setOnClickListener(v -> startAutomation());
 
-                  findViewById(R.id.btnStart).setOnClickListener(v -> startAutomation());
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setFillViewport(true);
+                  scroll.setBackgroundColor(Ui.BG);
+                  scroll.addView(root, new FrameLayout.LayoutParams(-1, -2));
+                  setContentView(scroll);
+                  speedBar.setProgress(400);
+                  setMode(AutomationState.mode);
+              }
+
+              private TextView card(String s) {
+                  TextView t = Ui.text(this, s, 16, Ui.TEXT, true);
+                  t.setLineSpacing(0, 1.25f);
+                  int p = Ui.dp(this, 18);
+                  t.setPadding(p, p, p, p);
+                  t.setOnClickListener(v -> setMode(v == follow ? 0 : 1));
+                  return t;
+              }
+
+              private void setMode(int m) {
+                  AutomationState.mode = m;
+                  follow.setBackground(Ui.bg(this, Ui.CARD, 20, m == 0 ? Ui.RED : 0));
+                  unfollow.setBackground(Ui.bg(this, Ui.CARD, 20, m == 1 ? Ui.CYAN : 0));
               }
 
               @Override
               protected void onResume() {
                   super.onResume();
-                  gateTick = () -> {
-                      if (!UsageGate.hasTimeLeft(this)) {
-                          AutomationState.running = false;
-                          AutomationState.paused = false;
-                          AutomationState.setStatus("Locked");
-                          AutomationService running = AutomationService.getInstance();
-                          if (running != null) running.stopLoop();
-                          showLockDialog();
-                      } else if (lockDialog != null && lockDialog.isShowing()) {
-                          lockDialog.dismiss();
+                  gate.post(new Runnable() {
+                      @Override public void run() {
+                          long min = UsageGate.remainingMs(MainActivity.this) / 60000;
+                          timeLeft.setText("Time left: " + min / 1440 + "d " + min / 60 % 24 + "h " + min % 60 + "m");
+                          if (!UsageGate.hasTimeLeft(MainActivity.this)) {
+                              AutomationState.running = false;
+                              AutomationState.paused = false;
+                              AutomationState.status = "Locked";
+                              AutomationService s = AutomationService.getInstance();
+                              if (s != null) s.stopLoop();
+                              showLockDialog();
+                          } else if (lockDialog != null && lockDialog.isShowing()) {
+                              lockDialog.dismiss();
+                          }
+                          gate.postDelayed(this, 3000);
                       }
-                      gateHandler.postDelayed(gateTick, 3000);
-                  };
-                  gateHandler.post(gateTick);
+                  });
               }
 
               @Override
               protected void onPause() {
                   super.onPause();
-                  gateHandler.removeCallbacksAndMessages(null);
+                  gate.removeCallbacksAndMessages(null);
               }
 
-              /** Locked screen: shown with no free use left, and again whenever time runs out mid-use. */
               private void showLockDialog() {
                   if (lockDialog != null && lockDialog.isShowing()) return;
-
                   final EditText input = new EditText(this);
                   input.setHint("Enter your code");
                   LinearLayout box = new LinearLayout(this);
                   box.setOrientation(LinearLayout.VERTICAL);
-                  int pad = (int) (20 * getResources().getDisplayMetrics().density);
+                  int pad = Ui.dp(this, 20);
                   box.setPadding(pad, pad, pad, pad);
-                  box.addView(input);
+                  add(box, input, 0);
 
                   lockDialog = new AlertDialog.Builder(this)
                           .setTitle("Buy more usage")
@@ -1200,109 +557,59 @@ jobs:
                                           "https://wa.me/" + UsageGate.WHATSAPP_NUMBER
                                                   + "?text=" + Uri.encode("I want to buy more usage"))));
                               } catch (Exception e) {
-                                  Toast.makeText(this, "WhatsApp is not installed", Toast.LENGTH_LONG).show();
+                                  toast("WhatsApp is not installed");
                               }
                           })
                           .show();
 
-                  // Replaces the default handler so a wrong code does not close the dialog.
                   lockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                      String code = input.getText().toString();
-                      lockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-                      UsageGate.redeemAsync(this, code, result -> {
-                          if (lockDialog == null) return;
-                          lockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                      v.setEnabled(false);
+                      UsageGate.redeemAsync(this, input.getText().toString(), result -> {
+                          v.setEnabled(true);
                           switch (result) {
                               case SUCCESS:
-                                  Toast.makeText(this, "Code accepted - 1 week added", Toast.LENGTH_LONG).show();
+                                  toast("Code accepted - 1 week added");
                                   lockDialog.dismiss();
                                   break;
                               case ALREADY_USED:
-                                  Toast.makeText(this, "That code was already used on this phone", Toast.LENGTH_LONG).show();
+                                  toast("That code was already used on this phone");
                                   break;
                               case NETWORK_ERROR:
-                                  Toast.makeText(this, "Could not check the code - check your internet and try again", Toast.LENGTH_LONG).show();
+                                  toast("Could not check the code - check your internet and try again");
                                   break;
                               default:
-                                  Toast.makeText(this, "That code is not valid", Toast.LENGTH_LONG).show();
+                                  toast("That code is not valid");
                           }
                       });
                   });
               }
 
-              private void setSpeed(int v) {
-                  speed = v;
-                  speedBar.setProgress(v);
-                  speedValue.setText(v + " / min");
-                  highlight(v == 150 ? 0 : v == 400 ? 1 : v == 900 ? 2 : -1);
-              }
-
-              private void setMode(int m) {
-                  mode = m;
-                  AutomationState.mode = m;
-                  findViewById(R.id.cardFollow).setBackgroundResource(
-                          m == 0 ? R.drawable.bg_card_selected : R.drawable.bg_card);
-                  findViewById(R.id.cardUnfollow).setBackgroundResource(
-                          m == 1 ? R.drawable.bg_card_selected : R.drawable.bg_card);
-                  // Unfollow defaults to Fast; Follow defaults to Normal. You can still change it after.
-                  setSpeed(m == 1 ? 900 : 400);
-              }
-
-              private void highlight(int active) {
-                  int[] ids = {R.id.chipSlow, R.id.chipNormal, R.id.chipFast};
-                  for (int i = 0; i < ids.length; i++) {
-                      TextView t = findViewById(ids[i]);
-                      t.setBackgroundResource(i == active ? R.drawable.bg_chip_selected : R.drawable.bg_chip);
-                      t.setTextColor(ContextCompat.getColor(this, i == active ? R.color.purple : R.color.ink_soft));
-                  }
-              }
-
-              private boolean canOverlay() {
-                  return Settings.canDrawOverlays(this);
-              }
-
-              private boolean accessEnabled() {
-                  String list = Settings.Secure.getString(getContentResolver(),
-                          Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-                  if (TextUtils.isEmpty(list)) return false;
-                  return list.contains(getPackageName() + "/" + AutomationService.class.getName());
-              }
-
               private void startAutomation() {
-                  if (!UsageGate.hasTimeLeft(this)) {
-                      showLockDialog();
-                      return;
-                  }
-                  if (!canOverlay()) {
+                  if (!UsageGate.hasTimeLeft(this)) { showLockDialog(); return; }
+                  if (!Settings.canDrawOverlays(this)) {
                       startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                               Uri.parse("package:" + getPackageName())));
-                      Toast.makeText(this, "Allow display over other apps", Toast.LENGTH_LONG).show();
+                      toast("Allow display over other apps");
                       return;
                   }
-                  if (!accessEnabled()) {
+                  if (AutomationService.getInstance() == null) {
                       startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                      Toast.makeText(this, "Enable TikTok Auto accessibility first", Toast.LENGTH_LONG).show();
+                      toast("Turn on TikTok Auto accessibility first");
                       return;
                   }
-                  AutomationState.mode = mode;
-                  AutomationState.speedPerMinute = speed;
                   AutomationState.running = false;
                   AutomationState.paused = false;
-                  AutomationState.setStatus("Idle");
-
-                  // Ask for permission to read the screen (needed to see the red Follow buttons).
-                  // Choose "Start now" / "Entire screen" in the dialog.
-                  MediaProjectionManager mpm =
+                  AutomationState.status = "Ready";
+                  MediaProjectionManager m =
                           (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-                  captureLauncher.launch(mpm.createScreenCaptureIntent());
+                  capture.launch(m.createScreenCaptureIntent());
               }
           }
           EOF
 
-          cat > app/src/main/java/com/venice/tiktokauto/OverlayService.java <<'EOF'
+          cat > $J/OverlayService.java <<'EOF'
           package com.venice.tiktokauto;
 
-          import android.app.Notification;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
           import android.app.Service;
@@ -1319,299 +626,268 @@ jobs:
           import android.os.IBinder;
           import android.os.Looper;
           import android.util.DisplayMetrics;
-          import android.util.Log;
           import android.view.Gravity;
-          import android.view.LayoutInflater;
           import android.view.MotionEvent;
           import android.view.View;
           import android.view.WindowManager;
+          import android.widget.LinearLayout;
           import android.widget.TextView;
-
-          import androidx.annotation.Nullable;
           import androidx.core.app.NotificationCompat;
+          import java.util.Locale;
 
           public class OverlayService extends Service {
-
-              private static final String TAG = "TikTokAutoOverlay";
-
               private WindowManager wm;
-              private View panel;
+              private LinearLayout panel, body;
               private WindowManager.LayoutParams params;
-
-              private final Handler uiHandler = new Handler(Looper.getMainLooper());
-              private TextView statusView;
-
+              private final Handler ui = new Handler(Looper.getMainLooper());
+              private TextView title, number, label, stats, status, main, fold;
               private MediaProjection projection;
-              private VirtualDisplay virtualDisplay;
-              private ImageReader imageReader;
+              private VirtualDisplay display;
+              private ImageReader reader;
+              private long activeMs, lastTick;
 
-              private final Runnable statusTick = new Runnable() {
-                  @Override
-                  public void run() {
-                      if (statusView != null) statusView.setText(AutomationState.getStatus());
-                      if (panel != null) {
-                          int[] loc = new int[2];
-                          panel.getLocationOnScreen(loc);
-                          AutomationState.setOverlayRect(loc[0], loc[1],
-                                  loc[0] + panel.getWidth(), loc[1] + panel.getHeight());
-                      }
-                      uiHandler.postDelayed(this, 400);
+              @Override public IBinder onBind(Intent i) { return null; }
+
+              private final Runnable refresh = new Runnable() {
+                  @Override public void run() {
+                      long now = System.currentTimeMillis();
+                      boolean run = AutomationState.running, paused = AutomationState.paused;
+                      if (run && !paused && lastTick > 0) activeMs += now - lastTick;
+                      lastTick = now;
+                      boolean un = AutomationState.mode == 1;
+                      int c = AutomationState.count, color = un ? Ui.CYAN : Ui.RED;
+                      title.setText(un ? "● Unfollow" : "● Follow");
+                      title.setTextColor(color);
+                      number.setText(String.valueOf(c));
+                      label.setText(un ? "unfollowed" : "followed");
+                      long s = activeMs / 1000;
+                      long rate = activeMs > 3000 ? c * 60000L / activeMs : 0;
+                      stats.setText(String.format(Locale.US, "%d/min   %02d:%02d", rate, s / 60, s % 60));
+                      status.setText(AutomationState.status);
+                      main.setText(!run ? "Start" : paused ? "Resume" : "Pause");
+                      main.setBackground(Ui.bg(OverlayService.this, run && !paused ? Ui.CHIP : color, 14, 0));
+                      fold.setText(body.getVisibility() == View.VISIBLE ? "–" : String.valueOf(c) + "  +");
+                      remember();
+                      ui.postDelayed(this, 200);
                   }
               };
 
-              @Nullable
-              @Override
-              public IBinder onBind(Intent intent) {
-                  return null;
+              private void remember() {
+                  int[] p = new int[2];
+                  panel.getLocationOnScreen(p);
+                  AutomationState.ovL = p[0] - 8;
+                  AutomationState.ovT = p[1] - 8;
+                  AutomationState.ovR = p[0] + panel.getWidth() + 8;
+                  AutomationState.ovB = p[1] + panel.getHeight() + 8;
+              }
+
+              private TextView line(LinearLayout box, int sp, int color, boolean bold) {
+                  TextView t = Ui.text(this, "", sp, color, bold);
+                  t.setGravity(Gravity.CENTER);
+                  box.addView(t, Ui.lp(this, -1, 0, 0));
+                  return t;
               }
 
               @Override
               public void onCreate() {
                   super.onCreate();
-
                   wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-                  panel = LayoutInflater.from(this).inflate(R.layout.overlay_menu, null);
+                  panel = new LinearLayout(this);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  int pad = Ui.dp(this, 10);
+                  panel.setPadding(pad, pad, pad, pad);
+                  panel.setBackground(Ui.bg(this, 0xF21A1E29, 22, 0xFF333A4D));
 
-                  params = new WindowManager.LayoutParams(
-                          WindowManager.LayoutParams.WRAP_CONTENT,
-                          WindowManager.LayoutParams.WRAP_CONTENT,
+                  LinearLayout head = new LinearLayout(this);
+                  title = Ui.text(this, "", 13, Ui.RED, true);
+                  fold = Ui.text(this, "–", 15, Ui.TEXT, true);
+                  fold.setPadding(pad, 0, pad / 2, 0);
+                  head.addView(title, Ui.lp(this, 0, 0, 0));
+                  head.addView(fold);
+                  panel.addView(head, Ui.lp(this, -1, 0, 0));
+
+                  body = new LinearLayout(this);
+                  body.setOrientation(LinearLayout.VERTICAL);
+                  panel.addView(body, Ui.lp(this, -1, 0, 0));
+                  number = line(body, 40, Ui.TEXT, true);
+                  number.setFontFeatureSettings("tnum");
+                  label = line(body, 12, Ui.SOFT, false);
+                  stats = line(body, 12, Ui.TEXT, false);
+                  status = line(body, 11, Ui.SOFT, false);
+                  status.setLines(2);
+                  main = Ui.button(this, "Start", Ui.RED);
+                  body.addView(main, Ui.lp(this, -1, 6, 0));
+                  LinearLayout row = new LinearLayout(this);
+                  TextView stop = Ui.button(this, "Stop", Ui.CHIP);
+                  TextView close = Ui.button(this, "Close", Ui.CHIP);
+                  row.addView(stop, Ui.lp(this, 0, 0, 0));
+                  row.addView(close, Ui.lp(this, 0, 0, 6));
+                  body.addView(row, Ui.lp(this, -1, 6, 0));
+
+                  params = new WindowManager.LayoutParams(Ui.dp(this, 152), -2,
                           WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                          PixelFormat.TRANSLUCENT);
-                  params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                  params.y = 120;
-
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                  params.gravity = Gravity.TOP | Gravity.LEFT;
+                  params.x = Ui.dp(this, 8);
+                  params.y = Ui.dp(this, 180);
                   wm.addView(panel, params);
 
-                  statusView = panel.findViewById(R.id.ovStatus);
-                  uiHandler.post(statusTick);
-
-                  final TextView pauseBtn = panel.findViewById(R.id.ovPause);
-
-                  panel.findViewById(R.id.ovStart).setOnClickListener(v -> {
-                      if (!UsageGate.hasTimeLeft(OverlayService.this)) {
-                          AutomationState.setStatus(UsageGate.LOCKED_MESSAGE);
+                  fold.setOnClickListener(v ->
+                          body.setVisibility(body.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+                  main.setOnClickListener(v -> {
+                      if (!UsageGate.hasTimeLeft(this)) {
+                          AutomationState.status = "Locked. Open the app to redeem a code";
                           return;
                       }
-                      AutomationService svc = AutomationService.getInstance();
-                      if (svc == null) {
-                          AutomationState.setStatus("Accessibility off");
-                          return;
+                      AutomationService s = AutomationService.getInstance();
+                      if (s == null) { AutomationState.status = "Accessibility is off"; return; }
+                      if (!AutomationState.running) {
+                          AutomationState.count = 0;
+                          activeMs = 0;
+                          AutomationState.running = true;
+                          AutomationState.paused = false;
+                          s.startLoop();
+                      } else {
+                          AutomationState.paused = !AutomationState.paused;
+                          AutomationState.status = AutomationState.paused ? "Paused" : "Running";
                       }
-                      AutomationState.running = true;
-                      AutomationState.paused = false;
-                      AutomationState.setStatus("Running");
-                      pauseBtn.setText("⏸ Pause");
-                      svc.startLoop();
                   });
+                  stop.setOnClickListener(v -> halt());
+                  close.setOnClickListener(v -> { halt(); stopSelf(); });
 
-                  pauseBtn.setOnClickListener(v -> {
-                      if (!AutomationState.running) return;
-                      AutomationState.paused = !AutomationState.paused;
-                      AutomationState.setStatus(AutomationState.paused ? "Paused" : "Running");
-                      ((TextView) v).setText(AutomationState.paused ? "▶ Resume" : "⏸ Pause");
-                  });
-
-                  panel.findViewById(R.id.ovStop).setOnClickListener(v -> {
-                      AutomationState.running = false;
-                      AutomationState.paused = false;
-                      AutomationState.setStatus("Idle");
-                      AutomationService svc = AutomationService.getInstance();
-                      if (svc != null) svc.stopLoop();
-                      stopSelf();
-                  });
-
-                  View handle = panel.findViewById(R.id.ovHandle);
-                  handle.setOnTouchListener(new View.OnTouchListener() {
-                      int startY, touchY;
-
-                      @Override
-                      public boolean onTouch(View v, MotionEvent e) {
-                          switch (e.getAction()) {
-                              case MotionEvent.ACTION_DOWN:
-                                  startY = params.y;
-                                  touchY = (int) e.getRawY();
-                                  return true;
-                              case MotionEvent.ACTION_MOVE:
-                                  params.y = startY + (int) e.getRawY() - touchY;
-                                  wm.updateViewLayout(panel, params);
-                                  return true;
+                  title.setOnTouchListener(new View.OnTouchListener() {
+                      float dx, dy;
+                      @Override public boolean onTouch(View v, MotionEvent e) {
+                          if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                              dx = params.x - e.getRawX();
+                              dy = params.y - e.getRawY();
+                          } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                              params.x = (int) (e.getRawX() + dx);
+                              params.y = (int) (e.getRawY() + dy);
+                              wm.updateViewLayout(panel, params);
                           }
-                          return false;
+                          return true;
                       }
                   });
+                  ui.post(refresh);
+              }
+
+              private void halt() {
+                  AutomationState.running = false;
+                  AutomationState.paused = false;
+                  AutomationState.status = "Stopped";
+                  AutomationService s = AutomationService.getInstance();
+                  if (s != null) s.stopLoop();
               }
 
               @Override
-              public int onStartCommand(Intent intent, int flags, int startId) {
-                  Notification n = buildNotification();
+              public int onStartCommand(Intent intent, int flags, int id) {
+                  ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(
+                          new NotificationChannel("auto", "Automation", NotificationManager.IMPORTANCE_LOW));
+                  android.app.Notification n = new NotificationCompat.Builder(this, "auto")
+                          .setContentTitle("TikTok Auto")
+                          .setContentText("Floating controls active")
+                          .setSmallIcon(android.R.drawable.ic_media_play)
+                          .setOngoing(true)
+                          .build();
                   try {
                       if (Build.VERSION.SDK_INT >= 29) {
                           startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
                       } else {
                           startForeground(1, n);
                       }
+                      if (intent != null && intent.hasExtra("data")) {
+                          startCapture(intent.getIntExtra("resultCode", 0), intent.getParcelableExtra("data"));
+                      }
                   } catch (Exception e) {
-                      Log.w(TAG, "startForeground failed", e);
-                      AutomationState.setStatus("Could not start service");
+                      AutomationState.status = "Could not start service";
                       stopSelf();
-                      return START_NOT_STICKY;
-                  }
-
-                  if (intent != null && intent.hasExtra("data")) {
-                      int code = intent.getIntExtra("resultCode", 0);
-                      Intent data = intent.getParcelableExtra("data");
-                      startCapture(code, data);
                   }
                   return START_NOT_STICKY;
               }
 
-              private void startCapture(int resultCode, Intent data) {
+              private void startCapture(int code, Intent data) {
                   stopCapture();
-                  try {
-                      MediaProjectionManager mpm =
-                              (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-                      projection = mpm.getMediaProjection(resultCode, data);
-                      projection.registerCallback(new MediaProjection.Callback() {
-                          @Override
-                          public void onStop() {
-                              uiHandler.post(() -> stopCapture());
-                          }
-                      }, uiHandler);
-
-                      DisplayMetrics dm = new DisplayMetrics();
-                      wm.getDefaultDisplay().getRealMetrics(dm);
-                      int w = dm.widthPixels;
-                      int h = dm.heightPixels;
-
-                      imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
-                      virtualDisplay = projection.createVirtualDisplay("TikTokAutoCapture",
-                              w, h, dm.densityDpi,
-                              DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                              imageReader.getSurface(), null, null);
-                      ScreenGrabber.start(imageReader, uiHandler);
-                      AutomationState.setStatus("Idle");
-                  } catch (Exception e) {
-                      Log.w(TAG, "capture failed", e);
-                      AutomationState.setStatus("Screen capture failed");
-                      stopCapture();
-                  }
+                  MediaProjectionManager m = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                  final MediaProjection mp = m.getMediaProjection(code, data);
+                  projection = mp;
+                  mp.registerCallback(new MediaProjection.Callback() {
+                      @Override public void onStop() {
+                          // ignore the late callback of an older session
+                          if (projection == mp) stopCapture();
+                      }
+                  }, ui);
+                  DisplayMetrics dm = new DisplayMetrics();
+                  wm.getDefaultDisplay().getRealMetrics(dm);
+                  reader = ImageReader.newInstance(dm.widthPixels, dm.heightPixels, PixelFormat.RGBA_8888, 3);
+                  ScreenGrabber.start(reader, ui);
+                  display = mp.createVirtualDisplay("TikTokAutoCapture", dm.widthPixels, dm.heightPixels,
+                          dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                          reader.getSurface(), null, null);
               }
 
               private void stopCapture() {
                   ScreenGrabber.clear();
-                  VirtualDisplay vd = virtualDisplay;
-                  virtualDisplay = null;
-                  if (vd != null) {
-                      try { vd.release(); } catch (Exception ignored) {}
-                  }
-                  ImageReader ir = imageReader;
-                  imageReader = null;
-                  if (ir != null) {
-                      try { ir.close(); } catch (Exception ignored) {}
-                  }
                   MediaProjection mp = projection;
                   projection = null;
-                  if (mp != null) {
-                      try { mp.stop(); } catch (Exception ignored) {}
-                  }
-              }
-
-              private Notification buildNotification() {
-                  String ch = "auto";
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      NotificationChannel c = new NotificationChannel(ch, "Automation",
-                              NotificationManager.IMPORTANCE_LOW);
-                      ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);
-                  }
-                  return new NotificationCompat.Builder(this, ch)
-                          .setContentTitle("TikTok Auto")
-                          .setContentText("Floating controls active")
-                          .setSmallIcon(R.drawable.ic_note)
-                          .setOngoing(true)
-                          .build();
+                  if (display != null) display.release();
+                  if (reader != null) reader.close();
+                  display = null;
+                  reader = null;
+                  if (mp != null) mp.stop();
               }
 
               @Override
               public void onDestroy() {
                   super.onDestroy();
-                  uiHandler.removeCallbacks(statusTick);
+                  ui.removeCallbacksAndMessages(null);
+                  halt();
                   stopCapture();
-                  if (panel != null && wm != null) {
-                      try { wm.removeView(panel); } catch (Exception ignored) {}
-                  }
-                  AutomationState.running = false;
-                  AutomationState.paused = false;
-                  AutomationService svc = AutomationService.getInstance();
-                  if (svc != null) svc.stopLoop();
+                  AutomationState.ovR = AutomationState.ovL = 0;
+                  try { wm.removeView(panel); } catch (Exception ignored) {}
               }
           }
           EOF
 
-          cat > app/src/main/java/com/venice/tiktokauto/AutomationService.java <<'EOF'
+          cat > $J/AutomationService.java <<'EOF'
           package com.venice.tiktokauto;
 
           import android.accessibilityservice.AccessibilityService;
           import android.accessibilityservice.GestureDescription;
-          import android.graphics.Bitmap;
-          import android.graphics.Color;
           import android.graphics.Path;
-          import android.hardware.HardwareBuffer;
-          import android.os.Build;
-          import android.view.Display;
-          import android.graphics.Rect;
           import android.os.Handler;
           import android.os.Looper;
           import android.util.Log;
-          import android.widget.Toast;
           import android.view.ViewConfiguration;
           import android.view.accessibility.AccessibilityEvent;
           import android.view.accessibility.AccessibilityNodeInfo;
-
           import java.util.ArrayList;
-          import java.util.Arrays;
-          import java.util.HashMap;
-          import java.util.HashSet;
           import java.util.List;
           import java.util.Locale;
-          import java.util.Map;
-          import java.util.Set;
 
           public class AutomationService extends AccessibilityService {
-
-              private static final String TAG = "TikTokAuto";
+              private static final int SCAN = 0, TAP = 1, VERIFY = 2, SCROLL = 3, SETTLE = 4, WAIT = 5;
+              private static final int RED = 0, GREY = 1;
               private static AutomationService instance;
 
-              // NOTE: "+" removed on purpose, it matches the create/plus button in the bottom bar.
-              private static final Set<String> FOLLOW_LABELS = new HashSet<>(Arrays.asList(
-                      "Follow", "Follow back", "Follow Back", "FOLLOW", "FOLLOW BACK"));
-
-              private static final Set<String> NOT_FOLLOW_LABELS = new HashSet<>(Arrays.asList(
-                      "Following", "Friends", "FOLLOWING", "FRIENDS", "Unfollow", "UNFOLLOW",
-                      "Requested", "REQUESTED"));
-
-              private static final Set<String> FOLLOW_DESCRIPTIONS = new HashSet<>(Arrays.asList(
-                      "follow", "follow back", "follow user", "add friend"));
+              private static final class Target {
+                  int l, t, r, b;
+                  long tappedAt;
+                  boolean done;
+              }
 
               private final Handler handler = new Handler(Looper.getMainLooper());
-              private final Map<String, Long> clickedAt = new HashMap<>();
+              private List<Target> targets = new ArrayList<>();
+              private boolean looping, pkgOk;
+              private int state, index, pass, misses, stuck, waits, scrollId;
+              private long deadline, pkgCheckedAt;
+              private int beforeScroll, lastSig;
 
-              private boolean looping = false;
-              private int emptyTicks = 0;
-              private int screenHeight = 2000;
-              private int screenWidth = 1080;
+              public static AutomationService getInstance() { return instance; }
 
-              public static AutomationService getInstance() {
-                  return instance;
-              }
-
-              @Override
-              protected void onServiceConnected() {
-                  super.onServiceConnected();
-                  instance = this;
-                  screenHeight = getResources().getDisplayMetrics().heightPixels;
-                  screenWidth = getResources().getDisplayMetrics().widthPixels;
-              }
+              @Override protected void onServiceConnected() { instance = this; }
+              @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+              @Override public void onInterrupt() {}
 
               @Override
               public void onDestroy() {
@@ -1620,647 +896,270 @@ jobs:
                   super.onDestroy();
               }
 
-              @Override
-              public void onAccessibilityEvent(AccessibilityEvent event) {}
-
-              @Override
-              public void onInterrupt() {}
-
               public void startLoop() {
-                  if (looping) return;
-                  if (!UsageGate.hasTimeLeft(this)) {
-                      AutomationState.running = false;
-                      AutomationState.setStatus(UsageGate.LOCKED_MESSAGE);
-                      return;
-                  }
+                  stopLoop();
+                  if (!UsageGate.hasTimeLeft(this)) return;
                   looping = true;
-                  emptyTicks = 0;
-                  clickedAt.clear();
-                  needScroll = false;
-                  scrollInProgress = false;
-                  readyAt = 0;
-                  endWaiting = false;
-                  endWaits = 0;
-                  verifying = false;
-                  burstsSinceScroll = 0;
-                  lastBurstHashValid = false;
-                  sameHashCount = 0;
-                  lastPkgCheck = 0;
-                  pkgOk = false;
+                  state = SCAN;
+                  pass = misses = stuck = waits = 0;
+                  pkgCheckedAt = 0;
+                  AutomationState.status = "Running";
                   handler.post(tick);
               }
 
               public void stopLoop() {
                   looping = false;
-                  handler.removeCallbacks(tick);
+                  scrollId++;
+                  handler.removeCallbacksAndMessages(null);
               }
 
-              private long lastPkgCheck = 0;
-              private boolean pkgOk = false;
-
               private final Runnable tick = new Runnable() {
-                  @Override
-                  public void run() {
+                  @Override public void run() {
                       if (!looping) return;
                       long delay = 300;
                       try {
                           if (!UsageGate.hasTimeLeft(AutomationService.this)) {
                               AutomationState.running = false;
-                              AutomationState.setStatus(UsageGate.LOCKED_MESSAGE);
-                              stopLoop();
-                              return;
+                              AutomationState.status = "Locked. Open the app to redeem a code";
                           }
-                          if (!AutomationState.running) {
-                              stopLoop();
-                              return;
-                          }
-                          if (AutomationState.paused) {
-                              handler.postDelayed(this, 250);
-                              return;
-                          }
-                          long now = System.currentTimeMillis();
-                          if (now - lastPkgCheck > 700) {
-                              lastPkgCheck = now;
-                              AccessibilityNodeInfo root = getRootInActiveWindow();
-                              String pkg = (root == null || root.getPackageName() == null)
-                                      ? "" : root.getPackageName().toString();
-                              pkgOk = root != null && isTargetApp(pkg);
-                              if (!pkgOk) {
-                                  AutomationState.setStatus(root == null
-                                          ? "Waiting for screen"
-                                          : (AutomationState.mode == 1 ? "Open the TikTok Following list (now: " : "Open TikTok Lite followers list (now: ") + pkg + ")");
-                              }
-                          }
-                          if (!pkgOk) {
-                              handler.postDelayed(this, 400);
-                              return;
-                          }
-                          delay = stepFollow();
+                          if (!AutomationState.running) { stopLoop(); return; }
+                          if (!AutomationState.paused && inTargetApp()) delay = step();
                       } catch (Exception e) {
-                          Log.w(TAG, "tick error", e);
+                          Log.w("TikTokAuto", "tick", e);
+                          state = SCAN;
                       }
-                      handler.postDelayed(this, Math.max(30, delay));
+                      handler.postDelayed(this, delay);
                   }
               };
 
-              /** Follow mode = TikTok Lite only. Unfollow mode = regular TikTok only. */
-              private boolean isTargetApp(String pkg) {
-                  if (pkg == null || pkg.isEmpty()) return false;
-                  String p = pkg.toLowerCase(Locale.US);
-                  if (p.equals(getPackageName())) return false;
-
-                  boolean tiktokFamily = p.contains("tiktok") || p.contains("musically")
-                          || p.contains("aweme") || p.contains("trill") || p.contains("ugc");
-                  boolean lite = p.contains("lite") || p.endsWith(".go") || p.contains("musically.go");
-
-                  if (AutomationState.mode == 1) {
-                      return tiktokFamily && !lite;
+              /** Follow runs only in TikTok Lite, unfollow only in regular TikTok. */
+              private boolean inTargetApp() {
+                  long now = System.currentTimeMillis();
+                  if (now - pkgCheckedAt < 500) return pkgOk;
+                  pkgCheckedAt = now;
+                  AccessibilityNodeInfo root = getRootInActiveWindow();
+                  String p = root == null || root.getPackageName() == null
+                          ? "" : root.getPackageName().toString().toLowerCase(Locale.US);
+                  boolean family = !p.equals(getPackageName()) && (p.contains("tiktok")
+                          || p.contains("musically") || p.contains("aweme") || p.contains("trill")
+                          || p.contains("ugc"));
+                  boolean lite = p.contains("lite") || p.endsWith(".go");
+                  pkgOk = family && lite == (AutomationState.mode == 0);
+                  if (!pkgOk) {
+                      AutomationState.status = AutomationState.mode == 1
+                              ? "Open your TikTok Following list" : "Open a list in TikTok Lite";
                   }
-                  return tiktokFamily && lite;
+                  return pkgOk;
               }
 
-              private boolean needScroll = false;
-              private boolean scrollInProgress = false;
-              private long readyAt = 0;
-              private float rowPitch = 0;
-              private int lastW = 0, lastH = 0;
-
-              private static final long END_WAIT_MS = 30000;   // wait when the list has ended
-              private static final int MAX_END_WAITS = 5;      // give up after this many waits in a row with nothing new
-              private static final long UNFOLLOW_VERIFY_MS = 220; // short settle time before re-checking in unfollow mode
-              private boolean endWaiting = false;
-              private int endWaits = 0;
-
-              private long stepFollow() {
-                  if (scrollInProgress) return 40;
+              private long step() {
                   long now = System.currentTimeMillis();
-                  if (now < readyAt) {
-                      if (endWaiting) {
-                          AutomationState.setStatus("List ended - retrying in "
-                                  + ((readyAt - now + 999) / 1000) + "s (" + endWaits + "/" + MAX_END_WAITS + ")");
-                          return Math.min(1000, Math.max(20, readyAt - now));
-                      }
-                      return Math.max(20, readyAt - now);
-                  }
-                  endWaiting = false;
-
-                  // After following everything visible: scroll exactly one page.
-                  if (needScroll) {
-                      needScroll = false;
-                      AutomationState.setStatus("Scrolling to next accounts");
-                      doScroll();
+                  if (state == SCROLL) {
+                      if (now > deadline) scrollDone(scrollId);
                       return 40;
                   }
-
+                  if (state == WAIT) {
+                      if (now >= deadline) scroll();
+                      else AutomationState.status = "Loading more, " + (deadline - now + 999) / 1000 + "s";
+                      return 200;
+                  }
                   if (!ScreenGrabber.ready()) {
-                      AutomationState.setStatus("Screen capture is off - press Show Overlay Menu in the app again");
+                      AutomationState.status = "Screen capture off. Reopen the overlay from the app";
                       return 1000;
                   }
+                  if (!ScreenGrabber.grab()) return 100;
 
-                  scanScreen();
-                  return 20;
-              }
-
-              private boolean verifying = false;
-              private int lastBurstHash = 0;
-              private boolean lastBurstHashValid = false;
-              private int burstsSinceScroll = 0;
-              private int sameHashCount = 0;
-
-              private void scanScreen() {
-                  long now = System.currentTimeMillis();
-                  Bitmap bmp = ScreenGrabber.grab();
-                  if (bmp == null) {
-                      AutomationState.setStatus("Waiting for screen image");
-                      readyAt = now + 300;
-                      return;
-                  }
-                  lastW = bmp.getWidth();
-                  lastH = bmp.getHeight();
-                  boolean unfollow = AutomationState.mode == 1;
-                  List<int[]> found = findRedButtons(bmp);
-                  int hash = unfollow ? contentHash(bmp) : 0;
-
-                  if (found.isEmpty()) {
-                      if (verifying) {
-                          // Unfollow mode: everything on this screen is done, move on.
-                          verifying = false;
-                          needScroll = true;
-                          return;
-                      }
-                      emptyTicks++;
-                      if (emptyTicks > 4) {
-                          // List seems to have ended: wait for more accounts to load, then try again.
-                          endWaits++;
-                          if (endWaits > MAX_END_WAITS) {
-                              AutomationState.setStatus("Finished - no more accounts");
+                  if (state == SETTLE) {
+                      int sig = signature();
+                      if (sig != lastSig && now < deadline) { lastSig = sig; return 90; }
+                      stuck = sig == beforeScroll ? stuck + 1 : 0;
+                      if (stuck == 0) waits = 0;
+                      pass = 0;
+                      state = SCAN;
+                      if (stuck >= 2) {
+                          stuck = 0;
+                          if (++waits > 5) {
+                              waits = 0;
                               AutomationState.paused = true;
-                              readyAt = now + 400;
-                              return;
+                              AutomationState.status = "Finished. End of list";
+                          } else {
+                              state = WAIT;
+                              deadline = now + 6000;
                           }
-                          emptyTicks = 0;
-                          endWaiting = true;
-                          needScroll = true;
-                          readyAt = now + END_WAIT_MS;
-                          return;
                       }
-                      if (emptyTicks % 2 == 1) {
-                          AutomationState.setStatus("Waiting for more accounts to load");
-                          readyAt = now + (unfollow ? 350 : 700);
-                      } else {
-                          needScroll = true;
-                      }
-                      return;
+                      return 10;
                   }
-
-                  if (verifying && lastBurstHashValid && hash == lastBurstHash) {
-                      // Same screen as before the last burst: some taps did not work. Retry once, then move on.
-                      sameHashCount++;
-                      if (sameHashCount > 1) {
-                          verifying = false;
-                          sameHashCount = 0;
-                          needScroll = true;
-                          return;
-                      }
-                  } else {
-                      sameHashCount = 0;
+                  if (state == SCAN) {
+                      targets = findButtons();
+                      if (targets.isEmpty() || pass >= 2) { scroll(); return 40; }
+                      pass++;
+                      index = 0;
+                      state = TAP;
+                      AutomationState.status = "Running";
+                      return 10;
                   }
-
-                  emptyTicks = 0;
-                  endWaits = 0;
-
-                  // Measure the distance between rows so the scroll can be exact.
-                  float best = 0;
-                  for (int i = 1; i < found.size(); i++) {
-                      int d = found.get(i)[1] - found.get(i - 1)[1];
-                      if (d >= lastW * 0.12f && d <= lastW * 0.30f && (best == 0 || d < best)) best = d;
-                  }
-                  if (best > 0) rowPitch = best;
-
-                  long dur = tapBurst(found);
-                  burstsSinceScroll++;
-                  AutomationState.setStatus((unfollow ? "Unfollowing " : "Following ") + found.size() + " accounts");
-
-                  if (unfollow && burstsSinceScroll < 40) {
-                      // Unfollow: check the screen again before scrolling (the list may shift up after unfollowing).
-                      verifying = true;
-                      lastBurstHash = hash;
-                      lastBurstHashValid = true;
-                      readyAt = now + dur + UNFOLLOW_VERIFY_MS;
-                  } else {
-                      verifying = false;
-                      needScroll = true;
-                      readyAt = now + dur + 120;
-                  }
-              }
-
-              /** Fingerprint of the name column, used to tell whether the list moved after a burst. */
-              private int contentHash(Bitmap bmp) {
-                  int W = bmp.getWidth(), H = bmp.getHeight();
-                  int h = 17;
-                  for (int y = (int) (H * 0.15f); y < (int) (H * 0.93f); y += 8) {
-                      for (int x = (int) (W * 0.18f); x < (int) (W * 0.5f); x += 8) {
-                          if (AutomationState.overlayIntersects(x - 4, y - 4, x + 4, y + 4)) continue;
-                          h = h * 31 + ((bmp.getPixel(x, y) >> 4) & 0x0F0F0F);
-                      }
-                  }
-                  return h;
-              }
-
-              /** Taps all given points in ONE gesture, one tap every intervalMs. Returns how long it takes. */
-              private long tapBurst(List<int[]> pts) {
-                  int gap = AutomationState.intervalMs();
-                  int maxStrokes = Math.max(1, Math.min(10, GestureDescription.getMaxStrokeCount()));
-                  long total = 0;
-                  for (int from = 0; from < pts.size(); from += maxStrokes) {
-                      int end = Math.min(pts.size(), from + maxStrokes);
-                      GestureDescription.Builder b = new GestureDescription.Builder();
-                      for (int i = from; i < end; i++) {
+                  if (state == TAP) {
+                      confirm(400);
+                      if (index >= targets.size()) { state = VERIFY; return 450; }
+                      Target t = targets.get(index++);
+                      if (!AutomationState.overlayIntersects(t.l, t.t, t.r, t.b)) {
                           Path p = new Path();
-                          p.moveTo(pts.get(i)[0], pts.get(i)[1]);
-                          b.addStroke(new GestureDescription.StrokeDescription(p, (long) (i - from) * gap, 25));
+                          p.moveTo((t.l + t.r) / 2f, (t.t + t.b) / 2f);
+                          dispatchGesture(new GestureDescription.Builder().addStroke(
+                                  new GestureDescription.StrokeDescription(p, 0, 30)).build(), null, null);
+                          t.tappedAt = now;
                       }
-                      final GestureDescription g = b.build();
-                      long delayMs = (long) from * gap;
-                      if (delayMs == 0) {
-                          dispatchGesture(g, null, null);
-                      } else {
-                          handler.postDelayed(() -> dispatchGesture(g, null, null), delayMs);
-                      }
-                      total = (long) end * gap + 30;
+                      return AutomationState.intervalMs();
                   }
-                  return total;
-              }
-
-              /**
-               * Scrolls by (visible rows - 1) rows, so the last row you just followed becomes the first row on
-               * screen and every new account is fully visible. The finger slows to a stop before lifting, so the
-               * list does not fling past the target.
-               */
-              private void doScroll() {
-                  int W = lastW > 0 ? lastW : screenWidth;
-                  int H = lastH > 0 ? lastH : screenHeight;
-                  float pitch = rowPitch > 0 ? rowPitch : W * 0.2f;
-                  float top = H * 0.155f, bottom = H * 0.935f;
-                  int rows = Math.max(2, (int) ((bottom - top) / pitch));
-                  int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-                  float dist = (rows - 1) * pitch + slop;
-
-                  final int x = (int) (W * 0.35f);
-                  int startY = (int) (bottom - H * 0.02f);
-                  final int endY = (int) Math.max(top + 10, startY - dist);
-
-                  scrollInProgress = true;
-                  verifying = false;
-                  burstsSinceScroll = 0;
-                  lastBurstHashValid = false;
-                  sameHashCount = 0;
-                  Path p1 = new Path();
-                  p1.moveTo(x, startY);
-                  p1.lineTo(x, endY);
-                  final GestureDescription.StrokeDescription s1 =
-                          new GestureDescription.StrokeDescription(p1, 0, 280, true);
-
-                  boolean ok = dispatchGesture(new GestureDescription.Builder().addStroke(s1).build(),
-                          new GestureResultCallback() {
-                              @Override
-                              public void onCompleted(GestureDescription g) {
-                                  Path p2 = new Path();
-                                  p2.moveTo(x, endY);
-                                  p2.lineTo(x, endY - 1);
-                                  GestureDescription.StrokeDescription s2 = s1.continueStroke(p2, 0, 140, false);
-                                  boolean ok2 = dispatchGesture(new GestureDescription.Builder().addStroke(s2).build(),
-                                          new GestureResultCallback() {
-                                              @Override
-                                              public void onCompleted(GestureDescription g2) { finishScroll(); }
-
-                                              @Override
-                                              public void onCancelled(GestureDescription g2) { finishScroll(); }
-                                          }, null);
-                                  if (!ok2) finishScroll();
-                              }
-
-                              @Override
-                              public void onCancelled(GestureDescription g) { finishScroll(); }
-                          }, null);
-                  if (!ok) finishScroll();
-              }
-
-              private void finishScroll() {
-                  scrollInProgress = false;
-                  readyAt = System.currentTimeMillis() + (AutomationState.mode == 1 ? 200 : 300);
-              }
-
-              private boolean isButtonPixel(int c) {
-                  return AutomationState.mode == 1 ? (isGreyPixel(c) || isDarkGreyPixel(c)) : isRedPixel(c);
-              }
-
-              /** Light-grey button background (the "Following" / "Friends" button in light mode). */
-              private boolean isGreyPixel(int c) {
-                  int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
-                  int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
-                  return mn >= 226 && mx <= 247 && (mx - mn) <= 7;
-              }
-
-              /** Dark-grey button background (the "Following" / "Friends" button in dark mode). */
-              private boolean isDarkGreyPixel(int c) {
-                  int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
-                  int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
-                  return mn >= 36 && mx <= 78 && (mx - mn) <= 8;
-              }
-
-              private boolean isRedPixel(int c) {
-                  int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
-                  return r > 190 && g < 110 && b > 30 && b < 150 && (r - g) > 120;
-              }
-
-              /** Finds the red, button-shaped blobs on the right side of the list. Grey "Following" buttons are ignored in follow mode. */
-              private List<int[]> findRedButtons(Bitmap bmp) {
-                  List<int[]> out = new ArrayList<>();
-                  int W = bmp.getWidth(), H = bmp.getHeight();
-                  int step = 4;
-                  int x0 = (int) (W * 0.5f) / step, x1 = W / step;
-                  int y0 = (int) (H * 0.15f) / step, y1 = (int) (H * 0.93f) / step;
-                  int gw = x1 - x0, gh = y1 - y0;
-                  if (gw <= 0 || gh <= 0) return out;
-
-                  boolean[] mask = new boolean[gw * gh];
-                  for (int gy = 0; gy < gh; gy++) {
-                      for (int gx = 0; gx < gw; gx++) {
-                          mask[gy * gw + gx] = isButtonPixel(bmp.getPixel((x0 + gx) * step, (y0 + gy) * step));
-                      }
+                  // VERIFY
+                  confirm(0);
+                  int ok = 0, tapped = 0;
+                  for (Target t : targets) {
+                      if (t.tappedAt > 0) tapped++;
+                      if (t.done) ok++;
                   }
-
-                  boolean[] seen = new boolean[gw * gh];
-                  int[] stack = new int[gw * gh];
-                  for (int i = 0; i < mask.length; i++) {
-                      if (!mask[i] || seen[i]) continue;
-                      int sp = 0;
-                      stack[sp++] = i;
-                      seen[i] = true;
-                      int minX = gw, maxX = -1, minY = gh, maxY = -1, count = 0;
-                      while (sp > 0) {
-                          int cur = stack[--sp];
-                          int cx = cur % gw, cy = cur / gw;
-                          count++;
-                          if (cx < minX) minX = cx;
-                          if (cx > maxX) maxX = cx;
-                          if (cy < minY) minY = cy;
-                          if (cy > maxY) maxY = cy;
-                          if (cx > 0 && mask[cur - 1] && !seen[cur - 1]) { seen[cur - 1] = true; stack[sp++] = cur - 1; }
-                          if (cx < gw - 1 && mask[cur + 1] && !seen[cur + 1]) { seen[cur + 1] = true; stack[sp++] = cur + 1; }
-                          if (cy > 0 && mask[cur - gw] && !seen[cur - gw]) { seen[cur - gw] = true; stack[sp++] = cur - gw; }
-                          if (cy < gh - 1 && mask[cur + gw] && !seen[cur + gw]) { seen[cur + gw] = true; stack[sp++] = cur + gw; }
-                      }
-
-                      int bw = (maxX - minX + 1) * step;
-                      int bh = (maxY - minY + 1) * step;
-                      float fill = (float) (count * step * step) / (float) (bw * bh);
-                      int left = (x0 + minX) * step;
-                      int top = (y0 + minY) * step;
-                      int right = (x0 + maxX + 1) * step;
-                      int bottom = (y0 + maxY + 1) * step;
-                      int centerX = (left + right) / 2;
-                      int centerY = (top + bottom) / 2;
-
-                      // Never tap through the floating menu.
-                      if (AutomationState.overlayIntersects(left - 8, top - 8, right + 8, bottom + 8)) continue;
-
-                      boolean sizeOk = bw >= W * 0.12f && bw <= W * 0.42f && bh >= H * 0.02f && bh <= H * 0.075f;
-                      if (sizeOk && fill >= 0.4f && centerX > W * 0.55f) {
-                          out.add(new int[]{centerX, centerY});
-                      }
+                  misses = tapped > 0 && ok == 0 ? misses + 1 : 0;
+                  if (misses >= 3) {
+                      misses = pass = 0;
+                      state = SCAN;
+                      AutomationState.paused = true;
+                      AutomationState.status = "Taps not accepted. TikTok may be limiting you";
+                      return 300;
                   }
-
-                  java.util.Collections.sort(out, (p, q) -> Integer.compare(p[1], q[1]));
-                  return out;
+                  if (ok < tapped && pass < 2) state = SCAN;
+                  else scroll();
+                  return 40;
               }
 
-              private List<AccessibilityNodeInfo> findFollowButtons(AccessibilityNodeInfo root) {
-                  List<AccessibilityNodeInfo> out = new ArrayList<>();
-                  walk(root, out, 0);
-                  pruneClicked();
-                  return out;
-              }
-
-              private void walk(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
-                  if (node == null || depth > 60 || out.size() > 120) return;
-
-                  if (isFollowNode(node)) {
-                      AccessibilityNodeInfo target = clickableAncestor(node);
-                      if (target == null) target = node;
-                      if (onScreen(target) && !isRecentlyClicked(target) && !alreadyAdded(out, target)) {
-                          out.add(target);
-                      }
-                  }
-
-                  for (int i = 0; i < node.getChildCount(); i++) {
-                      walk(node.getChild(i), out, depth + 1);
-                  }
-              }
-
-              private boolean isFollowNode(AccessibilityNodeInfo node) {
-                  String text = asString(node.getText());
-                  String desc = asString(node.getContentDescription());
-                  String id = node.getViewIdResourceName() == null
-                          ? "" : node.getViewIdResourceName().toLowerCase(Locale.US);
-
-                  if (isFollowLabel(text) || isFollowLabel(desc)) return true;
-
-                  if (id.contains("follow")
-                          && !id.contains("following")
-                          && !id.contains("follower")
-                          && !id.contains("title")
-                          && !id.contains("count")
-                          && !id.contains("header")
-                          && !id.contains("list")
-                          && !id.contains("tab")) {
-                      return node.isClickable() || text != null;
-                  }
-                  return false;
-              }
-
-              private static final Set<String> FOLLOW_EXACT = new HashSet<>(Arrays.asList(
-                      "follow", "follow back", "followback", "follow user", "add friend",
-                      "seguir", "seguir de volta", "suivre", "folgen", "takip et", "ikuti", "segui",
-                      "फ़ॉलो करें", "फॉलो करें", "फॉलो", "فالو", "فالو کریں"));
-
-              private boolean isFollowLabel(String s) {
-                  if (s == null) return false;
-                  String t = s.toLowerCase(Locale.US).replace("+", "").trim();
-                  if (t.isEmpty() || t.length() > 20) return false;
-                  if (t.contains("following") || t.contains("follower") || t.contains("unfollow")
-                          || t.contains("requested") || t.equals("friends")) return false;
-                  return FOLLOW_EXACT.contains(t);
-              }
-
-              private void diagnose(AccessibilityNodeInfo root) {
-                  java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
-                  collectLabels(root, seen, 0);
-                  StringBuilder sb = new StringBuilder();
-                  for (String x : seen) sb.append(x).append(" | ");
-                  Log.i(TAG, "No follow button found. Labels: " + sb);
-                  Toast.makeText(this, "No Follow button found. Seen: " + sb, Toast.LENGTH_LONG).show();
-              }
-
-              private void collectLabels(AccessibilityNodeInfo node, java.util.LinkedHashSet<String> out, int depth) {
-                  if (node == null || depth > 60 || out.size() >= 22) return;
-                  String t = asString(node.getText());
-                  String d = asString(node.getContentDescription());
-                  String id = node.getViewIdResourceName();
-                  boolean click = node.isClickable();
-                  if (t != null && !t.isEmpty() && (click || t.length() <= 14) && t.length() <= 24) out.add("t:" + t);
-                  if (d != null && !d.isEmpty() && d.length() <= 24) out.add("d:" + d);
-                  if (click && id != null) {
-                      int i = id.lastIndexOf('/');
-                      out.add("id:" + (i >= 0 ? id.substring(i + 1) : id));
-                  }
-                  for (int i = 0; i < node.getChildCount(); i++) {
-                      collectLabels(node.getChild(i), out, depth + 1);
-                  }
-              }
-
-              private String asString(CharSequence cs) {
-                  return cs == null ? null : cs.toString().trim();
-              }
-
-              /** Ignore the top tab area and the bottom navigation bar. */
-              private boolean onScreen(AccessibilityNodeInfo node) {
-                  Rect r = new Rect();
-                  node.getBoundsInScreen(r);
-                  if (r.width() <= 0 || r.height() <= 0) return false;
-                  return r.top > screenHeight * 0.14f && r.bottom < screenHeight * 0.95f;
-              }
-
-              private boolean alreadyAdded(List<AccessibilityNodeInfo> list, AccessibilityNodeInfo node) {
-                  String key = keyOf(node);
-                  for (AccessibilityNodeInfo existing : list) {
-                      if (key.equals(keyOf(existing))) return true;
-                  }
-                  return false;
-              }
-
-              private String keyOf(AccessibilityNodeInfo node) {
-                  Rect r = new Rect();
-                  node.getBoundsInScreen(r);
-                  return r.left + ":" + r.top + ":" + r.right + ":" + r.bottom;
-              }
-
-              private boolean isRecentlyClicked(AccessibilityNodeInfo node) {
-                  Long t = clickedAt.get(keyOf(node));
-                  return t != null && System.currentTimeMillis() - t < 1800;
-              }
-
-              private void markClicked(AccessibilityNodeInfo node) {
-                  clickedAt.put(keyOf(node), System.currentTimeMillis());
-              }
-
-              private void pruneClicked() {
+              /** Counts a tap only after the button has really changed color. */
+              private void confirm(long minAge) {
                   long now = System.currentTimeMillis();
-                  clickedAt.entrySet().removeIf(e -> now - e.getValue() > 5000);
-              }
-
-              /**
-               * Returns a small clickable ancestor (the real Follow button).
-               * A wide clickable ancestor is the whole row, which opens the profile, so it is ignored.
-               */
-              private AccessibilityNodeInfo clickableAncestor(AccessibilityNodeInfo node) {
-                  AccessibilityNodeInfo cur = node;
-                  for (int i = 0; i < 4 && cur != null; i++) {
-                      if (cur.isClickable()) {
-                          Rect r = new Rect();
-                          cur.getBoundsInScreen(r);
-                          if (r.width() < screenWidth * 0.6f) return cur;
-                          return null;
-                      }
-                      cur = cur.getParent();
-                  }
-                  return null;
-              }
-
-              private void click(AccessibilityNodeInfo node) {
-                  if (node == null) return;
-                  Rect r = new Rect();
-                  node.getBoundsInScreen(r);
-                  if (node.isClickable() && r.width() < screenWidth * 0.6f
-                          && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                      return;
-                  }
-                  if (r.width() > 0 && r.height() > 0) {
-                      tap(r.centerX(), r.centerY());
-                  }
-              }
-
-              /**
-               * Scrolls the vertical list down so more accounts load.
-               * Only lists that support SCROLL_DOWN are used, so the horizontal tab pager
-               * (Following / Followers / Suggested) is never scrolled.
-               */
-              private void scrollDown(AccessibilityNodeInfo root) {
-                  List<AccessibilityNodeInfo> lists = new ArrayList<>();
-                  collectVerticalScrollables(root, lists, 0);
-
-                  AccessibilityNodeInfo best = null;
-                  long bestArea = 0;
-                  Rect bestRect = new Rect();
-                  for (AccessibilityNodeInfo n : lists) {
-                      Rect r = new Rect();
-                      n.getBoundsInScreen(r);
-                      long area = (long) r.width() * (long) r.height();
-                      if (area > bestArea) {
-                          bestArea = area;
-                          best = n;
-                          bestRect = r;
+                  int expected = AutomationState.mode == 1 ? RED : GREY;
+                  for (Target t : targets) {
+                      if (!t.done && t.tappedAt > 0 && now - t.tappedAt >= minAge && share(t, expected) > 0.4f) {
+                          t.done = true;
+                          AutomationState.count++;
                       }
                   }
-
-                  if (best != null
-                          && best.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId())) {
-                      return;
-                  }
-
-                  // Fallback: swipe up inside the list area (or the middle of the screen).
-                  int x = (best != null && bestRect.width() > 0) ? bestRect.centerX() : screenWidth / 2;
-                  int top = (best != null && bestRect.height() > 0) ? bestRect.top : (int) (screenHeight * 0.15f);
-                  int bottom = (best != null && bestRect.height() > 0) ? bestRect.bottom : (int) (screenHeight * 0.92f);
-                  int h = Math.max(1, bottom - top);
-                  swipe(x, top + (int) (h * 0.75f), x, top + (int) (h * 0.30f));
               }
 
-              private void collectVerticalScrollables(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
-                  if (node == null || depth > 40) return;
-                  if (node.isScrollable()
-                          && node.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)) {
-                      out.add(node);
-                  }
-                  for (int i = 0; i < node.getChildCount(); i++) {
-                      collectVerticalScrollables(node.getChild(i), out, depth + 1);
-                  }
+              private static boolean matches(int c, int kind) {
+                  int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                  if (kind == RED) return r > 190 && g < 110 && b > 30 && b < 150 && r - g > 120;
+                  int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+                  return (mn >= 226 && mx <= 247 && mx - mn <= 7) || (mn >= 36 && mx <= 78 && mx - mn <= 8);
               }
 
-              private void tap(int x, int y) {
-                  Path p = new Path();
-                  p.moveTo(x, y);
-                  GestureDescription.StrokeDescription s =
-                          new GestureDescription.StrokeDescription(p, 0, 60);
-                  GestureDescription g = new GestureDescription.Builder().addStroke(s).build();
-                  dispatchGesture(g, null, null);
+              private float share(Target t, int kind) {
+                  int hit = 0, all = 0;
+                  for (int y = t.t; y < Math.min(t.b, ScreenGrabber.h); y += 4) {
+                      for (int x = t.l; x < Math.min(t.r, ScreenGrabber.w); x += 4) {
+                          all++;
+                          if (matches(ScreenGrabber.pixel(x, y), kind)) hit++;
+                      }
+                  }
+                  return all == 0 ? 0 : (float) hit / all;
               }
 
-              private void swipe(int x1, int y1, int x2, int y2) {
-                  Path p = new Path();
-                  p.moveTo(x1, y1);
-                  p.lineTo(x2, y2);
-                  GestureDescription.StrokeDescription s =
-                          new GestureDescription.StrokeDescription(p, 0, 380);
-                  GestureDescription g = new GestureDescription.Builder().addStroke(s).build();
-                  dispatchGesture(g, null, null);
+              /** Button-shaped color blobs on the right side: red to follow, grey to unfollow. */
+              private List<Target> findButtons() {
+                  List<Target> out = new ArrayList<>();
+                  int kind = AutomationState.mode == 1 ? GREY : RED;
+                  int W = ScreenGrabber.w, H = ScreenGrabber.h, s = 4;
+                  int x0 = W / 2 / s, x1 = W / s, y0 = (int) (H * 0.15f) / s, y1 = (int) (H * 0.93f) / s;
+                  int gw = x1 - x0, gh = y1 - y0;
+                  boolean[] open = new boolean[gw * gh];
+                  for (int y = 0; y < gh; y++)
+                      for (int x = 0; x < gw; x++)
+                          open[y * gw + x] = matches(ScreenGrabber.pixel((x0 + x) * s, (y0 + y) * s), kind);
+                  int[] stack = new int[gw * gh];
+                  for (int i = 0; i < open.length; i++) {
+                      if (!open[i]) continue;
+                      int sp = 0, n = 0, minX = gw, maxX = 0, minY = gh, maxY = 0;
+                      stack[sp++] = i;
+                      open[i] = false;
+                      while (sp > 0) {
+                          int c = stack[--sp], x = c % gw, y = c / gw;
+                          n++;
+                          minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                          minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                          if (x > 0 && open[c - 1]) { open[c - 1] = false; stack[sp++] = c - 1; }
+                          if (x < gw - 1 && open[c + 1]) { open[c + 1] = false; stack[sp++] = c + 1; }
+                          if (y > 0 && open[c - gw]) { open[c - gw] = false; stack[sp++] = c - gw; }
+                          if (y < gh - 1 && open[c + gw]) { open[c + gw] = false; stack[sp++] = c + gw; }
+                      }
+                      int bw = (maxX - minX + 1) * s, bh = (maxY - minY + 1) * s;
+                      Target t = new Target();
+                      t.l = (x0 + minX) * s; t.t = (y0 + minY) * s; t.r = t.l + bw; t.b = t.t + bh;
+                      if (bw >= W * 0.12f && bw <= W * 0.42f && bh >= H * 0.02f && bh <= H * 0.075f
+                              && n * s * s >= bw * bh * 0.4f && (t.l + t.r) / 2 > W * 0.55f
+                              && !AutomationState.overlayIntersects(t.l, t.t, t.r, t.b)) {
+                          out.add(t);
+                      }
+                  }
+                  return out; // already ordered top to bottom
+              }
+
+              /** Fingerprint of the name column, to see whether the list moved or is still moving. */
+              private int signature() {
+                  int W = ScreenGrabber.w, H = ScreenGrabber.h, hash = 17;
+                  for (int y = (int) (H * 0.18f); y < (int) (H * 0.85f); y += 8) {
+                      for (int x = (int) (W * 0.18f); x < (int) (W * 0.58f); x += 8) {
+                          if (AutomationState.overlayIntersects(x, y, x + 1, y + 1)) continue;
+                          hash = hash * 31 + ((ScreenGrabber.pixel(x, y) >> 4) & 0x0F0F0F);
+                      }
+                  }
+                  return hash;
+              }
+
+              /** One smooth page: slide up, then hold still before lifting so the list does not fling. */
+              private void scroll() {
+                  if (!ScreenGrabber.grab()) return;
+                  beforeScroll = signature();
+                  state = SCROLL;
+                  deadline = System.currentTimeMillis() + 1800;
+                  final int id = ++scrollId;
+                  int W = ScreenGrabber.w, H = ScreenGrabber.h;
+                  int x = (int) (W * 0.6f);
+                  for (float f : new float[]{0.6f, 0.45f, 0.95f}) {
+                      x = (int) (W * f);
+                      if (!AutomationState.overlayIntersects(x, 0, x + 1, H)) break;
+                  }
+                  final int fx = x;
+                  final float endY = H * 0.28f - ViewConfiguration.get(this).getScaledTouchSlop();
+                  Path move = new Path();
+                  move.moveTo(fx, H * 0.84f);
+                  move.lineTo(fx, endY);
+                  final GestureDescription.StrokeDescription first =
+                          new GestureDescription.StrokeDescription(move, 0, 340, true);
+                  boolean sent = dispatchGesture(
+                          new GestureDescription.Builder().addStroke(first).build(),
+                          new GestureResultCallback() {
+                              @Override public void onCompleted(GestureDescription g) {
+                                  if (id != scrollId) return;
+                                  Path hold = new Path();
+                                  hold.moveTo(fx, endY);
+                                  hold.lineTo(fx, endY - 1);
+                                  dispatchGesture(new GestureDescription.Builder()
+                                                  .addStroke(first.continueStroke(hold, 0, 120, false)).build(),
+                                          new GestureResultCallback() {
+                                              @Override public void onCompleted(GestureDescription d) { scrollDone(id); }
+                                              @Override public void onCancelled(GestureDescription d) { scrollDone(id); }
+                                          }, null);
+                              }
+                              @Override public void onCancelled(GestureDescription g) { scrollDone(id); }
+                          }, null);
+                  if (!sent) scrollDone(id);
+              }
+
+              private void scrollDone(int id) {
+                  if (id != scrollId || state != SCROLL) return;
+                  state = SETTLE;
+                  lastSig = 0;
+                  deadline = System.currentTimeMillis() + 1500;
               }
           }
           EOF
-
-          echo "Project generated."
-          find app -type f | wc -l
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
