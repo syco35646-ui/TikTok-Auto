@@ -63,8 +63,8 @@ jobs:
                   applicationId "com.venice.tiktokauto"
                   minSdk 26
                   targetSdk 34
-                  versionCode 10
-                  versionName "3.0"
+                  versionCode 11
+                  versionName "3.1"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -448,8 +448,8 @@ jobs:
                   add(root, access, 20);
                   access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
-                  follow = card("Follow\nTikTok Lite: open a followers list");
-                  unfollow = card("Unfollow\nTikTok: open your Following list");
+                  follow = card("Follow\nTikTok or TikTok Lite: open a followers list");
+                  unfollow = card("Unfollow\nTikTok or TikTok Lite: open your Following list");
                   add(root, follow, 14);
                   add(root, unfollow, 10);
 
@@ -882,6 +882,7 @@ jobs:
               private int state, index, pass, misses, stuck, waits, scrollId;
               private long deadline, pkgCheckedAt;
               private int beforeScroll, lastSig;
+              private float pitch;
 
               public static AutomationService getInstance() { return instance; }
 
@@ -932,7 +933,7 @@ jobs:
                   }
               };
 
-              /** Follow runs only in TikTok Lite, unfollow only in regular TikTok. */
+              /** Both modes run in TikTok and TikTok Lite. */
               private boolean inTargetApp() {
                   long now = System.currentTimeMillis();
                   if (now - pkgCheckedAt < 500) return pkgOk;
@@ -940,14 +941,12 @@ jobs:
                   AccessibilityNodeInfo root = getRootInActiveWindow();
                   String p = root == null || root.getPackageName() == null
                           ? "" : root.getPackageName().toString().toLowerCase(Locale.US);
-                  boolean family = !p.equals(getPackageName()) && (p.contains("tiktok")
+                  pkgOk = !p.equals(getPackageName()) && (p.contains("tiktok")
                           || p.contains("musically") || p.contains("aweme") || p.contains("trill")
                           || p.contains("ugc"));
-                  boolean lite = p.contains("lite") || p.endsWith(".go");
-                  pkgOk = family && lite == (AutomationState.mode == 0);
-                  if (!pkgOk) {
+                      if (!pkgOk) {
                       AutomationState.status = AutomationState.mode == 1
-                              ? "Open your TikTok Following list" : "Open a list in TikTok Lite";
+                              ? "Open your Following list in TikTok" : "Open a followers list in TikTok";
                   }
                   return pkgOk;
               }
@@ -990,8 +989,8 @@ jobs:
                       return 10;
                   }
                   if (state == SCAN) {
-                      targets = findButtons();
-                      if (targets.isEmpty() || pass >= 2) { scroll(); return 40; }
+                      targets = findButtons(AutomationState.mode == 1 ? GREY : RED);
+                      if (targets.isEmpty() || pass >= 3) { scroll(); return 40; }
                       pass++;
                       index = 0;
                       state = TAP;
@@ -1026,8 +1025,8 @@ jobs:
                       AutomationState.status = "Taps not accepted. TikTok may be limiting you";
                       return 300;
                   }
-                  if (ok < tapped && pass < 2) state = SCAN;
-                  else scroll();
+                  // Look at the same screen again: scroll only when nothing is left on it.
+                  state = SCAN;
                   return 40;
               }
 
@@ -1062,11 +1061,10 @@ jobs:
               }
 
               /** Button-shaped color blobs on the right side: red to follow, grey to unfollow. */
-              private List<Target> findButtons() {
+              private List<Target> findButtons(int kind) {
                   List<Target> out = new ArrayList<>();
-                  int kind = AutomationState.mode == 1 ? GREY : RED;
                   int W = ScreenGrabber.w, H = ScreenGrabber.h, s = 4;
-                  int x0 = W / 2 / s, x1 = W / s, y0 = (int) (H * 0.15f) / s, y1 = (int) (H * 0.93f) / s;
+                  int x0 = W / 2 / s, x1 = W / s, y0 = (int) (H * 0.15f) / s, y1 = (int) (H * 0.95f) / s;
                   int gw = x1 - x0, gh = y1 - y0;
                   boolean[] open = new boolean[gw * gh];
                   for (int y = 0; y < gh; y++)
@@ -1112,12 +1110,34 @@ jobs:
                   return hash;
               }
 
+              /**
+               * How far to move the list so the first account not yet on screen in full lands at the top.
+               * Uses the last button of either color and the measured row height.
+               */
+              private float pageDistance() {
+                  int H = ScreenGrabber.h;
+                  List<Integer> ys = new ArrayList<>();
+                  for (int kind : new int[]{RED, GREY})
+                      for (Target t : findButtons(kind)) ys.add((t.t + t.b) / 2);
+                  java.util.Collections.sort(ys);
+                  float best = 0;
+                  for (int i = 1; i < ys.size(); i++) {
+                      int d = ys.get(i) - ys.get(i - 1);
+                      if (d > H * 0.055f && d < H * 0.16f && (best == 0 || d < best)) best = d;
+                  }
+                  if (best > 0) pitch = best;
+                  float row = pitch > 0 ? pitch : H * 0.085f;
+                  if (ys.isEmpty()) return H * 0.7f;
+                  float dist = ys.get(ys.size() - 1) - H * 0.15f + row * 0.4f;
+                  return Math.max(row, Math.min(H * 0.8f, dist));
+              }
+
               /** One smooth page: slide up, then hold still before lifting so the list does not fling. */
               private void scroll() {
                   if (!ScreenGrabber.grab()) return;
                   beforeScroll = signature();
                   state = SCROLL;
-                  deadline = System.currentTimeMillis() + 1800;
+                  deadline = System.currentTimeMillis() + 2500;
                   final int id = ++scrollId;
                   int W = ScreenGrabber.w, H = ScreenGrabber.h;
                   int x = (int) (W * 0.6f);
@@ -1126,12 +1146,14 @@ jobs:
                       if (!AutomationState.overlayIntersects(x, 0, x + 1, H)) break;
                   }
                   final int fx = x;
-                  final float endY = H * 0.28f - ViewConfiguration.get(this).getScaledTouchSlop();
+                  final float startY = H * 0.9f;
+                  final float endY = Math.max(H * 0.05f,
+                          startY - pageDistance() - ViewConfiguration.get(this).getScaledTouchSlop());
                   Path move = new Path();
-                  move.moveTo(fx, H * 0.84f);
+                  move.moveTo(fx, startY);
                   move.lineTo(fx, endY);
                   final GestureDescription.StrokeDescription first =
-                          new GestureDescription.StrokeDescription(move, 0, 340, true);
+                          new GestureDescription.StrokeDescription(move, 0, 450, true);
                   boolean sent = dispatchGesture(
                           new GestureDescription.Builder().addStroke(first).build(),
                           new GestureResultCallback() {
@@ -1141,7 +1163,7 @@ jobs:
                                   hold.moveTo(fx, endY);
                                   hold.lineTo(fx, endY - 1);
                                   dispatchGesture(new GestureDescription.Builder()
-                                                  .addStroke(first.continueStroke(hold, 0, 120, false)).build(),
+                                                  .addStroke(first.continueStroke(hold, 0, 160, false)).build(),
                                           new GestureResultCallback() {
                                               @Override public void onCompleted(GestureDescription d) { scrollDone(id); }
                                               @Override public void onCancelled(GestureDescription d) { scrollDone(id); }
